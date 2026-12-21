@@ -15,8 +15,9 @@
 </div></fieldset>
 <section class="card"><h2>Customer request</h2><blockquote id="prompt"></blockquote>
 <div role="status" aria-live="polite"><div id="state"></div><div id="result"></div><p id="source" hidden></p></div>
+<p id="provider" hidden></p><button type="button" id="groq">Try Groq answer</button>
 <button type="button" id="approve" hidden>Approve simulated refund</button></section>
-<footer>Synthetic policies only. No AI model, customer data, payment integration, or real refunds.</footer>
+<footer>Synthetic policies only. No customer data, payment integration, or real refunds.</footer>
 <noscript>Enable JavaScript to run the demo.</noscript>
 </main>
 <script type="module">
@@ -25,8 +26,15 @@ const buttons = [...document.querySelectorAll('[data-case]')];
 const approve = document.querySelector('#approve');
 const source = document.querySelector('#source');
 const labels = { answer: 'Answered with policy', escalate: 'Escalated to a human', needs_approval: 'Waiting for approval', simulated: 'Simulation complete' };
+const groq = document.querySelector('#groq');
+const provider = document.querySelector('#provider');
+let version = 0;
 let scenario = 'policy';
 function render(approved = false) {
+  version++;
+  groq.hidden = scenario !== 'policy';
+  groq.disabled = false;
+  provider.hidden = true;
   const { state, text, source: cited } = evaluate(scenario, { approved });
   document.querySelector('#prompt').textContent = scenarios[scenario].prompt;
   document.querySelector('#state').textContent = labels[state];
@@ -36,6 +44,24 @@ function render(approved = false) {
   approve.hidden = state !== 'needs_approval';
   buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.case === scenario)));
 }
+groq.addEventListener('click', async () => {
+  const requestVersion = version;
+  groq.disabled = true;
+  provider.hidden = false;
+  provider.textContent = 'Requesting a policy-grounded answer…';
+  try {
+    const response = await fetch('/api/policy-answer', { method: 'POST' });
+    if (!response.ok) throw new Error('Unavailable');
+    const answer = await response.json();
+    if (requestVersion !== version) return;
+    document.querySelector('#result').textContent = answer.text;
+    provider.textContent = answer.provider === 'groq' ? 'Groq model: ' + answer.model + (answer.cached ? ' (cached)' : '') : 'Using the approved policy directly. Groq is not available.';
+  } catch {
+    if (requestVersion === version) provider.textContent = 'Backend unavailable. Showing the approved policy directly.';
+  } finally {
+    if (requestVersion === version) groq.disabled = false;
+  }
+});
 buttons.forEach(button => button.addEventListener('click', () => { scenario = button.dataset.case; render(); }));
 approve.addEventListener('click', () => {
   if (scenario !== 'refund' || approve.hidden) return;
