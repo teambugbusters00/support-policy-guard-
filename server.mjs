@@ -19,11 +19,13 @@ const csp = [
 import { evaluate, policy, scenarios } from './guard.mjs';
 
 import { makeWorkflow } from './agent.mjs';
+import { detect, metrics } from './detector.mjs';
 
 const endpoint = 'https://api.groq.com/openai/v1/chat/completions';
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/guard.mjs', ['guard.mjs', 'text/javascript; charset=utf-8']],
+  ['/dataset.json', ['dataset.json','application/json; charset=utf-8']],
   ['/connector.mjs', ['connector.mjs', 'text/javascript; charset=utf-8']],
 ]);
 const phrases = Object.freeze({
@@ -208,7 +210,7 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
           if (path === '/demo/cases') {
             const ai = await assessCase(record,demoSession);
             const trace = [...record.trace,{at:new Date().toISOString(),step:'Qwen assessment',detail:ai.verified ? 'Model decision and citation matched the policy guard' : 'Backend kept the policy decision: '+ai.reason}];
-            return json(201,{...record,trace,ai});
+            return json(201,{...record,trace,ai,detection:detect(input.question)});
           }
           return json(201,record);
         }
@@ -218,6 +220,7 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
         return json(400, { error: 'Invalid request.' });
       }
     }
+    if (path === '/detector-metrics' && req.method === 'GET') return json(200, metrics);
     if (path === '/healthz' && req.method === 'GET') return json(200, { ok: true });
     if (['/api/policy-answer','/demo/policy-answer'].includes(path) && req.method === 'POST') {
       // This endpoint accepts no input and sends only synthetic fixtures to Groq.
