@@ -68,14 +68,24 @@ The quick-fill buttons only populate inputs; **Run support case** calls Render a
 
 ## Trained review detector
 
-The Node backend fits an L2-regularized logistic classifier on training-only TF-IDF features (word unigrams, bigrams, trigrams and character trigrams). This is supervised text classification, not recommendation filtering. The detector is English-only and advisory; it cannot approve, deny, or execute a refund. Intermediate scores abstain and are not calibrated probabilities. Run `node detector.mjs` to reproduce the held-out results.
+The detector uses hashed TF-IDF features (word 1–3 grams and character trigrams) and a one-vs-rest **linear SVM** trained offline with hinge-loss updates. It is advisory, not a refund authorization rule. The model abstains near the decision boundary; `reviewMargin` is not a probability. Out-of-scope intents produce no review classification.
 
-### Dataset and attribution
+### Dataset and reproducibility
 
-[`dataset.json`](dataset.json) contains **160 training examples (120 Bitext + 40 project-written) and 40 Bitext testing examples**. The public examples come from [Bitext Customer Support LLM Chatbot Training Dataset](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset), © Bitext Innovations, 2023, revision `430d1a89bd93bd1fa23c16f29dd53e73f0087443`; distributed under the [Community Data License Agreement – Sharing – Version 1.0](https://raw.githubusercontent.com/bitext/customer-support-llm-chatbot-training-dataset/main/LICENSE.txt). This modified subset keeps selected input instructions only, omits the original responses, replaces template placeholders with a generic reference, removes exact normalized duplicates, and maps `get_refund` to review and `track_refund`, `check_refund_policy`, and `track_order` to routine. Those are advisory intent labels, not outcomes or refund permissions.
+All 26,872 rows and 27 source intents from the [Bitext Customer Support dataset](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset) enter the experiment. No small sample is taken. Train and test are separated by a deterministic hash of normalized instruction text; identical normalized instructions stay in the same split. Only the training split contributes to weights and IDF. The held-out metrics are stored with the model. This is dataset evaluation, not evidence of production accuracy or independence from all near-paraphrases.
 
-The two held-out source style-flag combinations never enter training. On that 40-item test set: 35 correct, one false positive and four abstentions. This tests an unseen subset of wording styles, not production accuracy or total paraphrase independence. Keep the included project-written `training-seeds.json` next to the import script, download the original CSV from the pinned revision above, and run `python3 prepare-bitext.py path/to/file.csv > dataset.json` to recreate the subset.
+`get_refund` maps to advisory review; tracking, delivery information and refund-policy questions map to routine; all other intents map to out of scope. Only instructions and intent labels enter training, not the source replies. The full CSV is not bundled in the app; Render loads the compact trained model.
+
+Source: © Bitext Innovations, 2023; revision `430d1a89bd93bd1fa23c16f29dd53e73f0087443`; [Community Data License Agreement – Sharing – Version 1.0](https://raw.githubusercontent.com/bitext/customer-support-llm-chatbot-training-dataset/main/LICENSE.txt). Download the [pinned source CSV](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset/resolve/430d1a89bd93bd1fa23c16f29dd53e73f0087443/Bitext_Sample_Customer_Support_Training_Dataset_27K_responses-v11.csv), then run:
+
+```sh
+python3 prepare-full-bitext.py bitext.csv > bitext-instructions.jsonl
+node train-svm.mjs bitext-instructions.jsonl
+node --test
+```
 
 ### Duplicate refund demo
 
 Run A-104 twice in the same browser session. Approve the first eligible case as the demo supervisor. A new case for that order, or a retry of the approval, returns **Already processed** and the original simulated receipt. Concurrent approvals on different eligible cases are guarded by a synchronous check-and-insert in the in-memory ledger. This is one simulated refund per order per demo session, not a universal rule for refunds. In production, use a durable unique constraint keyed by the actual refund operation, an atomic transaction or outbox, and the payment provider’s idempotency key. No funds move in this app.
+
+The older `prepare-bitext.py` and `training-seeds.json` are from the 200-example prototype and are not used by the current model or deployment.
