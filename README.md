@@ -6,7 +6,7 @@ An independent portfolio demo: cite an approved policy, escalate stale evidence,
 
 Use Node.js 24. From this repository, run `node server.mjs` and visit [http://localhost:8000](http://localhost:8000). Run all tests with `node --test`.
 
-Set `GROQ_API_KEY` securely in your local environment to enable **Try Groq answer**. `GROQ_MODEL` is optional and defaults to `qwen/qwen3.8-27b`. Never put the key in the frontend or commit it. Without a key the three original scenarios still work, and the Groq button reports the policy fallback.
+Set `GROQ_API_KEY` and `GUARD_API_TOKEN` securely in your server environment to enable authenticated `POST /api/policy-answer`. `GROQ_MODEL` is optional and defaults to `qwen/qwen3.8-27b`. Never put the key in the frontend or commit it. Without a Groq key the authenticated answer endpoint uses the policy fallback. The public browser sandbox runs locally without either key.
 
 ## Deploy as one Render Web Service
 
@@ -36,7 +36,7 @@ The workbench routing is deterministic; the separately labeled Groq button is mo
 
 ## Connect a chatbot backend
 
-Download [the Node.js connector](connector.mjs) or use `POST /api/integration/cases` with JSON containing `orderId` and `question`. Set `GUARD_API_TOKEN` on the Guard server and the same value as `SUPPORT_GUARD_TOKEN` on your chatbot server. The connector is server-side only. This API evaluates a case, not a real refund. The public browser sandbox continues to use synthetic orders without a token.
+Download [the Node.js connector](connector.mjs) or use `POST /api/integration/cases` with JSON containing `orderId` and `question`. Set `GUARD_API_TOKEN` on the Guard server and the same value as `SUPPORT_GUARD_TOKEN` on your chatbot server. The connector is server-side only. This API evaluates a case, not a real refund. The browser sandbox runs entirely on synthetic fixtures in the browser, with no API access or token. All case, decision, and model API routes reject unauthenticated requests. A valid token can still be used by a server or an authorized CLI client; we do not rely on the User-Agent header.
 
 ```mermaid
 flowchart TD
