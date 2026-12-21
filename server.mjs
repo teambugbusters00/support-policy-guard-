@@ -24,6 +24,7 @@ const endpoint = 'https://api.groq.com/openai/v1/chat/completions';
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/guard.mjs', ['guard.mjs', 'text/javascript; charset=utf-8']],
+  ['/agent.mjs', ['agent.mjs', 'text/javascript; charset=utf-8']],
   ['/connector.mjs', ['connector.mjs', 'text/javascript; charset=utf-8']],
 ]);
 const phrases = Object.freeze({
@@ -101,8 +102,8 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
       res.once('finish', release);
       res.once('close', release);
     }
-    if (path === '/api/integration/cases') {
-      if (!integrationToken) return json(503, { error: 'Integration token not configured on this deployment.' });
+    if (['/api/integration/cases', '/api/cases', '/api/decisions', '/api/policy-answer'].includes(path)) {
+      if (!integrationToken) return json(401, { error: 'Unauthorized' });
       const got = Buffer.from(req.headers.authorization || '');
       const expected = Buffer.from('Bearer ' + integrationToken);
       if (got.length !== expected.length || !timingSafeEqual(got, expected)) return json(401, { error: 'Unauthorized' });
