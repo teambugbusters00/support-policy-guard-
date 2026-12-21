@@ -17,7 +17,7 @@
   "queue": "Refund supervisor",
   "evidence": [{ "id": "RETURNS-003" }] }</pre>
 <div class="reply">The bot can tell the customer it’s under review. It should not say the refund was issued.</div></aside></section>
-<section id="workbench" class="section workbench"><div class="tag">01 / Live sandbox</div><h2>Run the request your bot would send.</h2>
+<section id="workbench" class="section workbench"><div class="tag">01 / Local sandbox</div><h2>Run the request your bot would send.</h2>
 <p>Pick a case or type a new question about a demo order. Don’t include personal data.</p>
 <div class="cols"><div class="card"><div class="subheading">Request</div>
 <div id="samples" class="buttons"><button type="button" data-order="A-104" data-question="Can I get a refund for this unused item?">Eligible refund</button><button type="button" data-order="A-205" data-question="Can I get a refund?">Past return window</button><button type="button" data-order="A-309" data-question="Why is my shipment late?">Late delivery</button><button type="button" data-order="A-999" data-question="Where is my package?">Missing order</button></div>
@@ -43,7 +43,7 @@
   B -.-> L["Scale next: distributed rate limits + multiple stateless instances"]
   F -.-> M["Scale next: durable queue + retry / idempotency keys"]</pre></details></div></section>
 <section id="integrate" class="section"><div class="tag">03 / Integration</div><h2>Connect your chatbot backend.</h2><div class="cols">
-<div class="card"><div class="subheading">1. Download and configure</div><p><a class="button" href="/connector.mjs" download="support-guard-connector.mjs">Download Node.js connector</a></p><p>Set <code>GUARD_API_TOKEN</code> on your Guard deployment and the same value as <code>SUPPORT_GUARD_TOKEN</code> in your chatbot backend. Never add either value to browser code. Groq uses a separate <code>GROQ_API_KEY</code>.</p><p class="quiet">A private token is required for the connector. The browser sandbox does not need one and cannot update connector cases.</p></div>
+<div class="card"><div class="subheading">1. Download and configure</div><p><a class="button" href="/connector.mjs" download="support-guard-connector.mjs">Download Node.js connector</a></p><p>Set <code>GUARD_API_TOKEN</code> on your Guard deployment and the same value as <code>SUPPORT_GUARD_TOKEN</code> in your chatbot backend. Never add either value to browser code. Groq uses a separate <code>GROQ_API_KEY</code>.</p><p class="quiet">A private token is required for the connector. The public sandbox runs in your browser on synthetic data and cannot reach protected cases.</p></div>
 <div class="card"><button type="button" id="copy">Copy</button><div class="subheading">2. Call from your server</div><pre id="example">import { createSupportGuard }
   from './support-guard-connector.mjs';
 
@@ -53,17 +53,23 @@ const result = await guard.evaluate({
   question: 'Can I get a refund?'
 });
 // result.state === 'pending_review'</pre><p class="quiet">POST <code>/api/integration/cases</code> · Bearer token · Node.js 24</p></div></div>
-<div class="card" style="margin-top:16px"><div class="subheading">Optional: check the Groq connection</div><p>Qwen chooses between approved phrasings for one synthetic question. It does not make case or refund decisions.</p><button type="button" id="model-check">Try the Groq reply</button><p id="model-output" class="quiet" role="status" hidden></p></div></section>
+<div class="card" style="margin-top:16px"><div class="subheading">Optional Groq reply, server-side only</div><p>From an authenticated backend, call <code>POST /api/policy-answer</code> with the same Bearer token. Qwen can only select an approved phrasing for a synthetic question. It does not make case or refund decisions.</p></div></section>
 </main><footer><div class="shell">Independent portfolio demo · Synthetic orders only · <a href="https://github.com/teambugbusters00/support-policy-guard-">Source code</a></div></footer><script type="module">
+import { makeWorkflow } from './agent.mjs';
+const localWorkflow = makeWorkflow({limit:32});
 const el = id => document.getElementById(id);
 let activeCase;
 let busy = false;
 const reviewButtons = [el('review-approve'), el('review-deny')];
 async function request(path, body) {
-  const response = await fetch(path, { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body) });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Request failed.');
-  return data;
+  if (path === '/api/cases') {
+    const record = localWorkflow.create(body);
+    if (!record) throw new Error('Enter a valid demo order ID and a question.');
+    return record;
+  }
+  const result = localWorkflow.decide(body);
+  if (result.status !== 200) throw new Error('No decision accepted. Select the demo supervisor role and check the case status.');
+  return result.record;
 }
 function showError(error) {
   el('case-error').hidden = !error;
@@ -122,21 +128,6 @@ reviewButtons.forEach(button => button.addEventListener('click', async () => {
 el('copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(el('example').textContent); el('copy').textContent = 'Copied'; }
   catch { el('copy').textContent = 'Select code to copy'; }
-});
-el('model-check').addEventListener('click', async () => {
-  const button = el('model-check'), output = el('model-output');
-  output.hidden = false;
-  output.textContent = 'Checking the backend…';
-  button.disabled = true;
-  try {
-    const r = await fetch('/api/policy-answer', {method:'POST'});
-    if (!r.ok) throw new Error('Unavailable');
-    const data = await r.json();
-    output.textContent = data.provider === 'groq'
-      ? data.model + ' · ' + data.text
-      : (data.reason === 'not_configured' ? 'Groq key is not active. ' : 'Groq unavailable. ') + data.text;
-  } catch { output.textContent = 'Backend unavailable. Try again shortly.'; }
-  finally { button.disabled = false; }
 });
 if ('IntersectionObserver' in window) {
   const observer = new IntersectionObserver(async ([entry]) => {
