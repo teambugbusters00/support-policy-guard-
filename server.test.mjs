@@ -151,15 +151,20 @@ test('a recruiter session exercises the live backend without an integration toke
   assert.equal(model.provider,'policy-fallback');
 });
 
-test('a typed order triggers a live model request with policy data only, not the original question', async t => {
+
+test('Qwen assesses synthetic eligibility and the backend rejects a false approval', async t => {
   let calls=0;
   const url=await listen(t,{key:'mock',fetcher:async (_url,req)=>{
     calls++;
     const sent=JSON.parse(req.body);
     assert.equal(sent.model,'qwen/qwen3.8-27b');
-    assert.match(sent.messages[1].content,/pending_review|escalated/);
-    assert.doesNotMatch(sent.messages[1].content,/PRIVATE-SENTINEL|A-104|A-108/);
-    return Response.json({choices:[{message:{content:calls===1?'plain':'not a permitted label'}}]});
+    assert.doesNotMatch(sent.messages[1].content,/PRIVATE-SENTINEL|A-104|A-108|A-205/);
+    const facts=JSON.parse(sent.messages[1].content);
+    assert.equal(facts.intent,'refund');
+    assert.equal(facts.order?.daysSinceDelivery, [12,43,undefined][calls-1]);
+    const proposal = calls===1 ? {state:'pending_review',policyId:'RETURNS-003'}
+      : calls===2 ? {state:'pending_review',policyId:'RETURNS-003'} : {state:'escalated',policyId:null};
+    return Response.json({choices:[{message:{content:JSON.stringify(proposal)}}]});
   }});
   const page=await fetch(url);
   const csrf=(await page.text()).match(/name="demo-csrf" content="([^"]+)"/)[1];
@@ -168,11 +173,16 @@ test('a typed order triggers a live model request with policy data only, not the
   const found=await run('104');
   assert.equal(found.orderId,'A-104');
   assert.equal(found.state,'pending_review');
-  assert.equal(found.ai.provider,'groq');
+  assert.equal(found.ai.verified,true);
+  assert.equal(found.trace.at(-1).step,'Qwen assessment');
+  const expired=await run('205');
+  assert.equal(expired.state,'not_eligible');
+  assert.equal(expired.ai.reason,'policy_mismatch');
+  assert.equal(expired.ai.proposedState,'pending_review');
   const missing=await run('108');
   assert.equal(missing.orderId,'A-108');
   assert.equal(missing.state,'escalated');
   assert.deepEqual(missing.evidence,[]);
-  assert.equal(missing.ai.reason,'unapproved_output');
-  assert.equal(calls,2);
+  assert.equal(missing.ai.verified,true);
+  assert.equal(calls,3);
 });
