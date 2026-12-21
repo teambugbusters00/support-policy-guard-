@@ -19,3 +19,17 @@ Set `GROQ_API_KEY` securely in your local environment to enable **Try Groq answe
 ## Scope and safeguards
 
 The backend calls Groq only for a fixed synthetic question. The model selects between pre-approved phrasings; unapproved output falls back to the canonical policy. One upstream attempt per ten minutes per process limits usage. Stale-policy escalation and simulated refund approval do not use the model. There is no payment endpoint, authentication flow, retrieval pipeline, or real customer data. Do not use this prototype as a production authorization layer.
+
+## Agent workbench
+
+Try A-104 for a refund held for supervisor approval, A-205 for a return outside the window, A-309 for a late delivery routed to shipping, and A-999 to see the missing-data handoff. The trace shows intake, synthetic lookup, routing, versioned evidence and disposition. Choose the simulated supervisor role to approve or deny once.
+
+This independent prototype demonstrates customer problems described in JnanamAI's public materials, not bugs in or access to their product:
+
+| Public theme | What the prototype demonstrates |
+| --- | --- |
+| [Grounded enterprise chatbots](https://www.jnanam.ai/enterprise-chatbots) | Versioned synthetic policies, citations, missing-context escalation. |
+| [Intelligent workflow automation](https://www.jnanam.ai/workflow-automation) | Shipping and refund handoffs, supervisor decision, audit trail. |
+| [Enterprise integrations](https://www.jnanam.ai/enterprise-integrations) | Synthetic order lookup behind a local integration boundary. |
+
+The workbench routing is deterministic; the separately labeled Groq button is model-assisted. There is no genuine user authentication or external ticketing. Review roles and queues are simulated. Case state is in memory (bounded to 400 cases) and resets after process restart. Requests are not forwarded to Groq.
