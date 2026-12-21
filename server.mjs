@@ -2,6 +2,8 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { evaluate, policy, scenarios } from './guard.mjs';
 
+import { makeWorkflow } from './agent.mjs';
+
 const endpoint = 'https://api.groq.com/openai/v1/chat/completions';
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
@@ -13,6 +15,7 @@ const phrases = Object.freeze({
 });
 
 export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env.GROQ_MODEL || 'qwen/qwen3.8-27b', fetcher = fetch } = {}) {
+  const workflow = makeWorkflow();
   let inFlight;
   let cached;
   let nextRequest = 0;
@@ -62,6 +65,29 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
     };
     const json = (status, data) => send(status, JSON.stringify(data));
     const path = req.url?.split('?')[0];
+    if (['/api/cases', '/api/decisions'].includes(path) && req.method === 'POST') {
+      if (req.headers['sec-fetch-site'] === 'cross-site') return json(403, { error: 'Use the same-origin demo.' });
+      if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return json(415, { error: 'Expected JSON.' });
+      if (Number(req.headers['content-length'] || 0) > 2048) return json(413, { error: 'Request too large.' });
+      let size = 0;
+      const chunks = [];
+      try {
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > 2048) { json(413, { error: 'Request too large.' }); return; }
+          chunks.push(chunk);
+        }
+        const input = JSON.parse(Buffer.concat(chunks).toString());
+        if (path === '/api/cases') {
+          const record = workflow.create(input);
+          return record ? json(201, record) : json(400, { error: 'Enter a valid demo order ID and a question of up to 500 characters.' });
+        }
+        const result = workflow.decide(input);
+        return json(result.status, result.record ?? { error: 'No review decision accepted. Check role and case status.' });
+      } catch {
+        return json(400, { error: 'Invalid request.' });
+      }
+    }
     if (path === '/healthz' && req.method === 'GET') return json(200, { ok: true });
     if (path === '/api/policy-answer' && req.method === 'POST') {
       // This endpoint accepts no input and sends only synthetic fixtures to Groq.
