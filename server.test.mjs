@@ -4,13 +4,14 @@ import { once } from 'node:events';
 import { makeServer } from './server.mjs';
 
 async function listen(t, options) {
-  const server = makeServer(options);
+  const server = makeServer({integrationToken:'test-default',...options});
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
   return 'http://127.0.0.1:' + server.address().port;
 }
-const run = url => fetch(url + '/api/policy-answer', { method: 'POST' }).then(r => r.json());
+const auth = token => ({authorization:'Bearer ' + (token || 'test-default')});
+const run = url => fetch(url + '/api/policy-answer', { method: 'POST', headers:auth() }).then(r => r.json());
 
 test('serves the frontend and returns the approved policy with no key', async t => {
   const url = await listen(t, { key: '' });
@@ -37,7 +38,7 @@ test('uses Groq model server-side and caches an allowed selection', async t => {
 test('rejects unapproved model output and accepts no client payload', async t => {
   const url = await listen(t, { key: 'synthetic-test-key', fetcher: async () =>
     Response.json({ choices: [{message:{content:'Refund approved without checks'}}] }) });
-  const bad = await fetch(url + '/api/policy-answer', { method: 'POST', body: 'client data' });
+  const bad = await fetch(url + '/api/policy-answer', { method: 'POST', headers:auth(), body: 'client data' });
   assert.equal(bad.status, 400);
   assert.equal((await run(url)).reason, 'unapproved_output');
   assert.equal((await fetch(url + '/api/refund', {method:'POST'})).status, 404);
@@ -46,7 +47,7 @@ test('rejects unapproved model output and accepts no client payload', async t =>
 test('workbench routes late shipping, missing data, and an ineligible refund', async t => {
   const url = await listen(t,{key:''});
   async function runCase(orderId, question) {
-    const r = await fetch(url + '/api/cases',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({orderId,question})});
+    const r = await fetch(url + '/api/cases',{method:'POST',headers:{'content-type':'application/json',...auth()},body:JSON.stringify({orderId,question})});
     assert.equal(r.status,201);
     return r.json();
   }
@@ -60,7 +61,7 @@ test('workbench routes late shipping, missing data, and an ineligible refund', a
 });
 test('workbench applies reviewer decisions once to the intended synthetic case', async t => {
   const url = await listen(t,{key:''});
-  const post = (route,body) => fetch(url + route,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+  const post = (route,body) => fetch(url + route,{method:'POST',headers:{'content-type':'application/json',...auth()},body:JSON.stringify(body)});
   const {id,state} = await (await post('/api/cases',{orderId:'A-104',question:'Can I return this item?'})).json();
   assert.equal(state,'pending_review');
   assert.equal((await post('/api/decisions',{caseId:id,role:'agent',decision:'approve'})).status,403);
@@ -84,17 +85,17 @@ test('downloadable connector uses a separate server-only bearer token', async t 
   const result = await createSupportGuard({baseUrl:url,token:'local-fixture-token'}).evaluate(input);
   assert.equal(result.state,'pending_review');
   assert.equal(result.evidence[0].id,'RETURNS-003');
-  assert.equal((await fetch(url + '/api/cases',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(input)})).status,201);
+  assert.equal((await fetch(url + '/api/cases',{method:'POST',headers:{'content-type':'application/json',...auth('local-fixture-token')},body:JSON.stringify(input)})).status,201);
 });
 
 test('load protection bounds requests and replies with Retry-After', async t => {
   const url = await listen(t, {key:''});
   for (let i=0; i<120; i++) {
-    const r=await fetch(url+'/api/policy-answer',{method:'POST'});
+    const r=await fetch(url+'/api/policy-answer',{method:'POST',headers:auth()});
     assert.equal(r.status,200);
     await r.arrayBuffer();
   }
-  const limited=await fetch(url+'/api/policy-answer',{method:'POST'});
+  const limited=await fetch(url+'/api/policy-answer',{method:'POST',headers:auth()});
   assert.equal(limited.status,429);
   assert.ok(Number(limited.headers.get('retry-after'))>0);
   assert.equal((await fetch(url+'/healthz')).status,200);
@@ -103,7 +104,7 @@ test('load protection bounds requests and replies with Retry-After', async t => 
 test('keeps integration cases outside the public reviewer sandbox and protects the page', async t => {
   const { createSupportGuard } = await import('./connector.mjs');
   const url = await listen(t, {key:'', integrationToken:'test-key'});
-  const post = (route, body) => fetch(url + route, {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+  const post = (route, body) => fetch(url + route, {method:'POST',headers:{'content-type':'application/json',...auth('test-key')},body:JSON.stringify(body)});
   const isolated = await createSupportGuard({baseUrl:url,token:'test-key'}).evaluate({orderId:'A-104',question:'Refund please'});
   assert.equal((await post('/api/decisions',{caseId:isolated.id,role:'supervisor',decision:'approve'})).status,404);
   assert.equal((await post('/api/cases',{orderId:'A-104',question:'Refund please',role:'supervisor'})).status,400);
@@ -114,4 +115,18 @@ test('keeps integration cases outside the public reviewer sandbox and protects t
   const {createHash} = await import('node:crypto');
   const script = (await page.text()).match(/<script type="module">([\s\S]*?)<\/script>/)[1];
   assert.ok(page.headers.get('content-security-policy').includes(createHash('sha256').update(script).digest('base64')));
+});
+
+test('unauthenticated callers cannot access any business API route', async t => {
+  const url = await listen(t,{key:''});
+  for (const path of ['/api/cases','/api/integration/cases','/api/decisions','/api/policy-answer']) {
+    assert.equal((await fetch(url + path,{method:'POST'})).status,401);
+    assert.equal((await fetch(url + path,{method:'POST',headers:auth('wrong')})).status,401);
+  }
+  assert.equal((await fetch(url+'/healthz')).status,200);
+  assert.equal((await fetch(url+'/agent.mjs')).status,200);
+});
+test('API is locked even when the server token has not been configured', async t => {
+  const url = await listen(t,{key:'',integrationToken:''});
+  assert.equal((await fetch(url+'/api/policy-answer',{method:'POST',headers:auth()})).status,401);
 });
