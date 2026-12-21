@@ -9,14 +9,10 @@
 <p>Send an order ID and a customer question from your chatbot backend. Get a policy-backed reply, a team handoff, or a case that waits for a supervisor.</p>
 <div class="actions"><a class="button primary" href="#workbench">Try a demo case ↓</a><a class="button" href="/connector.mjs" download="support-guard-connector.mjs">Download Node.js connector</a></div>
 <p class="quiet">Sandbox only. The demo never sends a refund or contacts a real team.</p>
-</div><aside class="receipt" aria-label="Example refund request and result">
-<div class="receipt-title"><span>CASE A-104 · REFUND REQUEST</span><span class="pill">HELD FOR REVIEW</span></div>
-<span class="label">Your backend sends</span><pre>{ "orderId": "A-104",
-  "question": "Can I get a refund?" }</pre>
-<span class="label">Guard returns</span><pre>{ "state": "pending_review",
-  "queue": "Refund supervisor",
-  "evidence": [{ "id": "RETURNS-003" }] }</pre>
-<div class="reply">The bot can tell the customer it’s under review. It should not say the refund was issued.</div></aside></section>
+</div><aside class="receipt" aria-label="How the integration works">
+<div class="receipt-title"><span>HOW IT FITS</span><span class="pill">SANDBOX</span></div>
+<ol style="padding-left:20px;margin:0 0 15px"><li>Your chatbot sends an order ID and a question.</li><li>Guard checks order facts, policy and Qwen’s proposed outcome.</li><li>Your chatbot gets a reply, a handoff or a request for human review.</li></ol>
+<div class="reply">Try a case below. No decision is shown until you run a request.</div></aside></section>
 <section id="workbench" class="section workbench"><div class="tag">01 / Live backend sandbox</div><h2>Test a support request.</h2>
 <p>Choose an example or write your own request. Results appear only after you press Run. Use demo data only.</p>
 <div class="cols"><div class="card"><div class="subheading">Request</div>
@@ -61,17 +57,32 @@ const el = id => document.getElementById(id);
 let activeCase;
 let busy = false;
 const reviewButtons = [el('review-approve'), el('review-deny')];
-const csrf = document.querySelector('meta[name="demo-csrf"]').content;
+let csrf = document.querySelector('meta[name="demo-csrf"]').content;
+async function renewDemoSession() {
+  const response = await fetch('/demo/session',{credentials:'same-origin',cache:'no-store'});
+  if (!response.ok) throw new Error('Could not start the demo session. Try again.');
+  csrf = (await response.json()).csrf;
+}
 async function request(path, body, log = false) {
   const start = performance.now();
   if (log) { el('api-log').hidden=false; el('api-log').textContent='POST '+path+' · waiting for Render'; }
-  const headers = {'x-demo-csrf':csrf};
-  const options = {method:'POST',headers};
-  if (body) {
-    headers['content-type'] = 'application/json';
-    options.body = JSON.stringify(body);
+  const send = () => {
+    const headers = {'x-demo-csrf':csrf};
+    const options = {method:'POST',headers,credentials:'same-origin'};
+    if (body) {
+      headers['content-type'] = 'application/json';
+      options.body = JSON.stringify(body);
+    }
+    return fetch(path, options);
+  };
+  let response = await send();
+  if (response.status === 401 && path === '/demo/cases') {
+    await renewDemoSession();
+    response = await send();
   }
-  const response = await fetch(path, options);
+  if (response.status === 401 && path === '/demo/decisions') {
+    throw new Error('This case session expired. Run the support case again before reviewing.');
+  }
   const data = await response.json();
   if (log) el('api-log').textContent='POST '+path+' · HTTP '+response.status+' · '+Math.round(performance.now()-start)+' ms'+(data.id?' · case '+data.id.slice(0,8):'');
   if (!response.ok) throw new Error(data.error || 'Request failed.');
