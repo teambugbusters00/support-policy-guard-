@@ -29,7 +29,7 @@
 </div></div></div></section>
 <section id="workflow" class="section"><div class="tag">02 / Decision path</div><h2>How a case moves through the system.</h2><div class="card"><p class="quiet">Solid lines: implemented. Dashed lines: proposed after moving shared state out of memory.</p><div id="diagram" aria-label="Mermaid decision workflow"></div><div id="diagram-fallback" class="flow-fallback"><span>Chatbot backend</span> → <span>Guard API</span> → <span>Order and policy check</span> → <span>Reply, escalate, or wait for a supervisor</span></div>
 <details><summary>View Mermaid source</summary><pre id="mermaid-source">flowchart TD
-  A["Chatbot backend: API client"] -->|"HTTPS + Bearer token"| B["Guard: request-size, rate and concurrency limits"]
+  A["Chatbot backend: API client"] -->|"HTTPS + Bearer token"| B["Guard: token check, schema, rate and concurrency limits"]
   B --> C["Deterministic rules: synthetic order lookup + versioned policy"]
   C --> D{"Workflow state machine"}
   D -->|"Supported"| E["Reply with policy citation"]
@@ -37,13 +37,13 @@
   D -->|"Eligible refund"| G["Human-in-the-loop: wait for demo supervisor"]
   G --> H["One-time simulated decision + audit trace"]
   H --> I["Now: bounded in-memory case store"]
-  B --> J["Optional Groq call: deadline, single-flight and TTL cache"]
+  B --> J["Optional Groq: synthetic input, fixed allowed outputs, deadline and cache"]
   J -->|"Failure or invalid output"| E
   I -.-> K["Scale next: shared database + atomic review transition"]
   B -.-> L["Scale next: distributed rate limits + multiple stateless instances"]
   F -.-> M["Scale next: durable queue + retry / idempotency keys"]</pre></details></div></section>
 <section id="integrate" class="section"><div class="tag">03 / Integration</div><h2>Connect your chatbot backend.</h2><div class="cols">
-<div class="card"><div class="subheading">1. Download and configure</div><p><a class="button" href="/connector.mjs" download="support-guard-connector.mjs">Download Node.js connector</a></p><p>Set <code>GUARD_API_TOKEN</code> on your Guard deployment and the same value as <code>SUPPORT_GUARD_TOKEN</code> in your chatbot backend. Never add either value to browser code. Groq uses a separate <code>GROQ_API_KEY</code>.</p><p class="quiet">A private token is required for the connector. The browser sandbox does not need one.</p></div>
+<div class="card"><div class="subheading">1. Download and configure</div><p><a class="button" href="/connector.mjs" download="support-guard-connector.mjs">Download Node.js connector</a></p><p>Set <code>GUARD_API_TOKEN</code> on your Guard deployment and the same value as <code>SUPPORT_GUARD_TOKEN</code> in your chatbot backend. Never add either value to browser code. Groq uses a separate <code>GROQ_API_KEY</code>.</p><p class="quiet">A private token is required for the connector. The browser sandbox does not need one and cannot update connector cases.</p></div>
 <div class="card"><button type="button" id="copy">Copy</button><div class="subheading">2. Call from your server</div><pre id="example">import { createSupportGuard }
   from './support-guard-connector.mjs';
 
