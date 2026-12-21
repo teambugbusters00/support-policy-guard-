@@ -17,11 +17,11 @@
   "queue": "Refund supervisor",
   "evidence": [{ "id": "RETURNS-003" }] }</pre>
 <div class="reply">The bot can tell the customer it’s under review. It should not say the refund was issued.</div></aside></section>
-<section id="workbench" class="section workbench"><div class="tag">01 / Live backend sandbox</div><h2>Run the request your bot would send.</h2>
-<p>Samples fill the form only. Edit the ID or question, then press Run to call the live Render backend. Don’t enter personal data.</p>
+<section id="workbench" class="section workbench"><div class="tag">01 / Live backend sandbox</div><h2>Test a support request.</h2>
+<p>Choose an example or write your own request. Results appear only after you press Run. Use demo data only.</p>
 <div class="cols"><div class="card"><div class="subheading">Request</div>
 <p class="quiet"><b>Available orders:</b> A-104 delivered 12 days ago · A-205 delivered 43 days ago · A-309 shipment overdue. Other IDs are not in this demo order store.</p><div id="samples" class="buttons"><button type="button" data-order="A-104" data-question="Can I get a refund for this unused item?">Eligible refund</button><button type="button" data-order="A-205" data-question="Can I get a refund?">Past return window</button><button type="button" data-order="A-309" data-question="Why is my shipment late?">Late delivery</button><button type="button" data-order="A-999" data-question="Where is my package?">Missing order</button></div>
-<form id="case-form"><label>Demo order ID <input id="order" value="A-104" required pattern="([A-Za-z]-)?[0-9]{3}" maxlength="5"></label><label>Customer request <textarea id="question" maxlength="500" required>Can I get a refund for this unused item?</textarea></label><button type="submit">Run support case</button></form><p id="case-error" role="alert" hidden></p><p id="api-log" class="quiet" aria-live="polite" hidden></p>
+<form id="case-form"><label>Demo order ID <input id="order" placeholder="A-104" required pattern="([A-Za-z]-)?[0-9]{3}" maxlength="5"></label><label>Customer request <textarea id="question" maxlength="500" placeholder="Can I get a refund for this unused item?" required></textarea></label><button type="submit">Run support case</button></form><p id="case-error" role="alert" hidden></p><p id="api-log" class="quiet" aria-live="polite" hidden></p>
 </div><div class="card panel"><div class="subheading">Decision record</div><p id="case-empty">Run a request to see the decision, policy citation and audit timeline.</p><div id="case-result" hidden>
 <div class="eyebrow" id="case-status" role="status"></div><p id="case-text"></p><div id="case-ai" hidden><h3>Qwen eligibility assessment</h3><p id="case-ai-text"></p><p id="case-ai-source" class="quiet"></p></div><p id="case-queue" hidden></p><div id="detector-result" hidden><h3>Trained review detector</h3><p id="detector-text"></p></div>
 <div id="case-evidence" hidden><h3>Approved policy</h3><ul id="evidence-list"></ul></div><h3>Decision timeline</h3><ol id="trace"></ol>
@@ -55,7 +55,7 @@ const result = await guard.evaluate({
   question: 'Can I get a refund?'
 });
 // result.state === 'pending_review'</pre><p class="quiet">POST <code>/api/integration/cases</code> · Bearer token · Node.js 24</p></div></div>
-<div class="card" style="margin-top:16px"><div class="subheading">See a live Qwen reply</div><p>Qwen picks an approved wording for one synthetic question. It does not make case or refund decisions.</p><button type="button" id="model-check">Run Groq sample</button><p class="quiet" id="model-output" role="status" hidden></p></div></section>
+</section>
 </main><footer><div class="shell">Independent portfolio demo · Synthetic orders only · <a href="https://github.com/teambugbusters00/support-policy-guard-">Source code</a></div></footer><script type="module">
 const el = id => document.getElementById(id);
 let activeCase;
@@ -118,16 +118,26 @@ el('samples').addEventListener('click', event => {
   if (!button || busy) return;
   el('order').value = button.dataset.order;
   el('question').value = button.dataset.question;
+  activeCase = undefined;
+  el('case-result').hidden = true;
+  el('case-empty').hidden = false;
+  el('case-empty').textContent = 'Example loaded. Press Run support case to see the result.';
+  el('api-log').hidden = true;
+  showError('');
   el('order').focus();
 });
 el('case-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (busy) return;
   setBusy(true);
+  activeCase = undefined;
+  el('case-result').hidden = true;
+  el('case-empty').hidden = false;
+  el('case-empty').textContent = 'Waiting for the backend and Qwen…';
   el('role').value = 'agent';
   showError('');
   try { showCase(await request('/demo/cases', {orderId:el('order').value,question:el('question').value},true)); }
-  catch (error) { showError(error.message); }
+  catch (error) { el('case-empty').textContent = 'No decision returned. Run again when ready.'; showError(error.message); }
   finally { setBusy(false); }
 });
 reviewButtons.forEach(button => button.addEventListener('click', async () => {
@@ -142,15 +152,6 @@ reviewButtons.forEach(button => button.addEventListener('click', async () => {
 el('copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(el('example').textContent); el('copy').textContent = 'Copied'; }
   catch { el('copy').textContent = 'Select code to copy'; }
-});
-el('model-check').addEventListener('click',async () => {
-  const button=el('model-check'), out=el('model-output');
-  button.disabled=true; out.hidden=false; out.textContent='Calling the backend…';
-  try {
-    const reply=await request('/demo/policy-answer');
-    out.textContent=reply.provider === 'groq' ? reply.model + ' · ' + reply.text : 'Approved policy fallback · ' + reply.text;
-  } catch(error) { out.textContent=error.message; }
-  finally { button.disabled=false; }
 });
 fetch('/detector-metrics').then(r=>{if(!r.ok)throw Error('Unavailable'); return r.json();}).then(m=>{
   el('training-result').textContent = m.training+' training examples · '+m.heldOut+' held-out · '+m.correct+' correct · '+m.falsePositives+' false alarms · '+m.falseNegatives+' missed reviews · '+m.unsure+' abstained. Synthetic evaluation only.';
