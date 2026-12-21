@@ -33,3 +33,28 @@ This independent prototype demonstrates customer problems described in JnanamAI'
 | [Enterprise integrations](https://www.jnanam.ai/enterprise-integrations) | Synthetic order lookup behind a local integration boundary. |
 
 The workbench routing is deterministic; the separately labeled Groq button is model-assisted. There is no genuine user authentication or external ticketing. Review roles and queues are simulated. Case state is in memory (bounded to 400 cases) and resets after process restart. Requests are not forwarded to Groq.
+
+## Connect a chatbot backend
+
+Download [the Node.js connector](connector.mjs) or use `POST /api/integration/cases` with JSON containing `orderId` and `question`. Set `GUARD_API_TOKEN` on the Guard server and the same value as `SUPPORT_GUARD_TOKEN` on your chatbot server. The connector is server-side only. This API evaluates a case, not a real refund. The public browser sandbox continues to use synthetic orders without a token.
+
+```mermaid
+flowchart TD
+  A["Chatbot backend: API client"] -->|"HTTPS + Bearer token"| B["Guard: request-size, rate and concurrency limits"]
+  B --> C["Deterministic rules: synthetic order lookup + versioned policy"]
+  C --> D{"Workflow state machine"}
+  D -->|"Supported"| E["Reply with policy citation"]
+  D -->|"Missing data / overdue"| F["Escalation / handoff routing"]
+  D -->|"Eligible refund"| G["Human-in-the-loop: wait for demo supervisor"]
+  G --> H["One-time simulated decision + audit trace"]
+  H --> I["Now: bounded in-memory case store"]
+  B --> J["Optional Groq call: deadline, single-flight and TTL cache"]
+  J -->|"Failure or invalid output"| E
+  I -.-> K["Scale next: shared database + atomic review transition"]
+  B -.-> L["Scale next: distributed rate limits + multiple stateless instances"]
+  F -.-> M["Scale next: durable queue + retry / idempotency keys"]
+```
+
+### Scaling boundaries
+
+This free demo runs on a single instance. It bounds request size, request duration, concurrent API work and requests per minute; the optional model call has a deadline, one in-flight call, a cache and deterministic fallback. In-memory records are intentionally bounded and are not durable. Before horizontal scaling, move cases and the audit trail to a shared database, use atomic conditional updates for review, and use a shared rate limiter. Real handoffs need an authenticated reviewer, an idempotent action sink, and a durable queue. The diagram marks these as future changes, not deployed components.
