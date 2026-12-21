@@ -68,7 +68,13 @@ The quick-fill buttons only populate inputs; **Run support case** calls Render a
 
 ## Trained review detector
 
-[`dataset.json`](dataset.json) simulates an uploaded, labeled dataset: 40 training examples and 16 held out for evaluation. The Node backend trains a Laplace-smoothed multinomial Naive Bayes classifier on word unigrams and bigrams at startup. `node detector.mjs` trains and prints held-out results, including false alarms, missed reviews, and abstentions. The live workbench returns the detector's advisory label alongside the independent Qwen assessment and backend policy outcome. No customer data is sent to train this model. This is synthetic validation (including wording with negation), not evidence of production accuracy or fraud detection. The model is English-only and does not approve, deny, or execute a refund.
+The Node backend fits an L2-regularized logistic classifier on training-only TF-IDF features (word unigrams, bigrams, trigrams and character trigrams). This is supervised text classification, not recommendation filtering. The detector is English-only and advisory; it cannot approve, deny, or execute a refund. Intermediate scores abstain and are not calibrated probabilities. Run `node detector.mjs` to reproduce the held-out results.
+
+### Dataset and attribution
+
+[`dataset.json`](dataset.json) contains **160 training examples (120 Bitext + 40 project-written) and 40 Bitext testing examples**. The public examples come from [Bitext Customer Support LLM Chatbot Training Dataset](https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset), © Bitext Innovations, 2023, revision `430d1a89bd93bd1fa23c16f29dd53e73f0087443`; distributed under the [Community Data License Agreement – Sharing – Version 1.0](https://raw.githubusercontent.com/bitext/customer-support-llm-chatbot-training-dataset/main/LICENSE.txt). This modified subset keeps selected input instructions only, omits the original responses, replaces template placeholders with a generic reference, removes exact normalized duplicates, and maps `get_refund` to review and `track_refund`, `check_refund_policy`, and `track_order` to routine. Those are advisory intent labels, not outcomes or refund permissions.
+
+The two held-out source style-flag combinations never enter training. On that 40-item test set: 35 correct, one false positive and four abstentions. This tests an unseen subset of wording styles, not production accuracy or total paraphrase independence. Keep the included project-written `training-seeds.json` next to the import script, download the original CSV from the pinned revision above, and run `python3 prepare-bitext.py path/to/file.csv > dataset.json` to recreate the subset.
 
 ### Duplicate refund demo
 
