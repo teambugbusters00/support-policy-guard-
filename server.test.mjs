@@ -72,3 +72,30 @@ test('workbench applies reviewer decisions once to the intended synthetic case',
   const denied = await (await post('/api/decisions',{caseId:second.id,role:'supervisor',decision:'deny'})).json();
   assert.equal(denied.state,'denied');
 });
+
+test('downloadable connector uses a separate server-only bearer token', async t => {
+  const { createSupportGuard } = await import('./connector.mjs');
+  const url = await listen(t, { key:'', integrationToken:'local-fixture-token' });
+  const download = await fetch(url + '/connector.mjs');
+  assert.equal(download.status, 200);
+  assert.match(download.headers.get('content-disposition'), /attachment/);
+  const input = {orderId:'A-104',question:'I need a refund'};
+  await assert.rejects(createSupportGuard({baseUrl:url,token:'wrong'}).evaluate(input), /401/);
+  const result = await createSupportGuard({baseUrl:url,token:'local-fixture-token'}).evaluate(input);
+  assert.equal(result.state,'pending_review');
+  assert.equal(result.evidence[0].id,'RETURNS-003');
+  assert.equal((await fetch(url + '/api/cases',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(input)})).status,201);
+});
+
+test('load protection bounds requests and replies with Retry-After', async t => {
+  const url = await listen(t, {key:''});
+  for (let i=0; i<120; i++) {
+    const r=await fetch(url+'/api/policy-answer',{method:'POST'});
+    assert.equal(r.status,200);
+    await r.arrayBuffer();
+  }
+  const limited=await fetch(url+'/api/policy-answer',{method:'POST'});
+  assert.equal(limited.status,429);
+  assert.ok(Number(limited.headers.get('retry-after'))>0);
+  assert.equal((await fetch(url+'/healthz')).status,200);
+});
