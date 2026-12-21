@@ -56,36 +56,50 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
   }
   let modelCalls = 0;
   let modelWindowEnd = Date.now() + 600_000;
-  const variants = {
-    pending_review: 'This demo order meets the return criteria. A supervisor still needs to review the refund.',
-    not_eligible: 'The order record does not meet the return criteria. No refund request was created.',
-    answered: 'The delivery state shown here comes from the demo order record.',
-    escalated: 'This request needs a human reviewer. The agent cannot confirm an outcome from the available evidence.'
-  };
-  async function explainCase(record, session) {
-    const alt = Object.hasOwn(variants, record.state) ? variants[record.state] : record.message;
-    const fallback = reason => ({provider:'policy-fallback',reason,text:record.message});
+  async function assessCase(record, session) {
+    const fallback = (reason, proposedState) => {
+      const result = {provider:'policy-fallback',reason,text:record.message};
+      if (proposedState) result.proposedState = proposedState;
+      return result;
+    };
     if (!key) return fallback('not_configured');
     if (Date.now() >= modelWindowEnd) { modelCalls = 0; modelWindowEnd = Date.now() + 600_000; }
     if (modelCalls >= 40 || (session.aiCalls || 0) >= 8) return fallback('demo_limit');
     modelCalls++;
     session.aiCalls = (session.aiCalls || 0) + 1;
+    const allowedStates = ['pending_review','not_eligible','answered','escalated'];
+    const facts = {
+      intent: record.intent,
+      order: record.order,
+      policies: record.evidence.map(({id,text})=>({id,text})),
+      stateDefinitions: {
+        pending_review:'Refund intent; a delivered unused item with daysSinceDelivery at most 30; supervisor approval still required.',
+        not_eligible:'Refund intent but the known order does not meet all return conditions.',
+        answered:'Shipping intent, order exists and is not overdue.',
+        escalated:'Order missing, intent unknown or mixed, or shipping order overdue.'
+      }
+    };
     try {
       const r = await fetcher(endpoint,{
         method:'POST',
         headers:{authorization:'Bearer '+key,'content-type':'application/json'},
-        body:JSON.stringify({model,temperature:0,max_completion_tokens:24,reasoning_effort:'none',messages:[
-          {role:'system',content:'Choose one approved support reply. Return only the label standard or plain. Do not invent a reply.'},
-          {role:'user',content:JSON.stringify({state:record.state, queue:record.queue, evidence:record.evidence.map(({id,text})=>({id,text})), approved:{standard:record.message,plain:alt}})}
+        body:JSON.stringify({model,temperature:0,max_completion_tokens:110,reasoning_effort:'none',response_format:{type:'json_object'},messages:[
+          {role:'system',content:'Evaluate this synthetic support case from the supplied facts. Return a JSON object with only two keys: state and policyId. Use one defined state. For shipping or refund decisions with a selected policy, use its ID, including ineligible or overdue cases. Use null if there is no policy. Do not approve or execute a refund.'},
+          {role:'user',content:JSON.stringify(facts)}
         ]}),
         signal:AbortSignal.timeout(6000)
       });
       if (!r.ok) return fallback('provider_unavailable');
       const data = await r.json();
-      const label = data.choices?.[0]?.message?.content?.trim().toLowerCase();
-      if (!['standard','plain'].includes(label)) return fallback('unapproved_output');
-      return {provider:'groq',model,text:label==='plain'?alt:record.message};
-    } catch { return fallback('provider_unavailable'); }
+      const proposal = JSON.parse(data.choices?.[0]?.message?.content || 'null');
+      if (!proposal || Array.isArray(proposal) || Object.keys(proposal).length !== 2 ||
+          !allowedStates.includes(proposal.state) ||
+          !Object.hasOwn(proposal,'policyId') ||
+          !(proposal.policyId === null || typeof proposal.policyId === 'string')) return fallback('unapproved_output');
+      const expectedPolicy = record.evidence[0]?.id ?? null;
+      if (proposal.state !== record.state || proposal.policyId !== expectedPolicy) return fallback('policy_mismatch',proposal.state);
+      return {provider:'groq',model,text:record.message,proposedState:proposal.state,policyId:proposal.policyId,verified:true};
+    } catch { return fallback('provider_or_output_error'); }
   }
   let inFlight;
   let cached;
@@ -192,8 +206,9 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
           const record = (demoSession?.workflow ?? (path === '/api/integration/cases' ? integrationWorkflow : workflow)).create(input);
           if (!record) return json(400, { error: 'Enter a valid demo order ID and a question of up to 500 characters.' });
           if (path === '/demo/cases') {
-            const ai = await explainCase(record,demoSession);
-            return json(201,{...record, ai});
+            const ai = await assessCase(record,demoSession);
+            const trace = [...record.trace,{at:new Date().toISOString(),step:'Qwen assessment',detail:ai.verified ? 'Model decision and citation matched the policy guard' : 'Backend kept the policy decision: '+ai.reason}];
+            return json(201,{...record,trace,ai});
           }
           return json(201,record);
         }
