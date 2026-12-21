@@ -40,20 +40,46 @@ Download [the Node.js connector](connector.mjs) or use `POST /api/integration/ca
 
 ```mermaid
 flowchart TD
-  P["Recruiter browser"] -->|"Short-lived session + CSRF check"| B
-  A["Chatbot backend: API client"] -->|"HTTPS + Bearer token"| B["Guard: token check, schema, rate and concurrency limits"]
-  B --> C["Deterministic rules: synthetic order lookup + versioned policy"]
-  C --> D{"Workflow state machine"}
-  D -->|"Supported"| E["Reply with policy citation"]
-  D -->|"Missing data / overdue"| F["Escalation / handoff routing"]
-  D -->|"Eligible refund"| G["Human-in-the-loop: wait for demo supervisor"]
-  G --> H["One-time simulated decision + audit trace"]
-  H --> I["Now: bounded in-memory case store"]
-  B --> J["Qwen: structured assessment, guard cross-check and deadline"]
-  J -->|"Failure or invalid output"| E
-  I -.-> K["Scale next: shared database + atomic review transition"]
-  B -.-> L["Scale next: distributed rate limits + multiple stateless instances"]
-  F -.-> M["Scale next: durable queue + retry / idempotency keys"]
+    subgraph OFF["1. Offline training · full Bitext dataset"]
+      direction LR
+      DATA["26,872 instructions · 27 source intents"] --> SPLIT["Split by normalized text"]
+      SPLIT --> TRAIN["21,619 train · hashed TF-IDF + Linear SVM"]
+      SPLIT --> TEST["5,253 held out · evaluate only"]
+      TRAIN --> MODEL["Deploy trained weights · no training on Render"]
+      MODEL --> TEST
+    end
+    subgraph LIVE["2. Live request · Render backend"]
+      direction TB
+      WEB["Recruiter · short-lived demo session"] --> API["Guard API · schema and rate limits"]
+      APP["Chatbot backend · private bearer token"] --> API
+      API --> FACTS["Synthetic order lookup + versioned policy"]
+      MODEL --> SIGNAL["Advisory SVM review flag"]
+      API -->|"Demo request text stays local"| SIGNAL
+      FACTS -->|"Synthetic facts only"| QWEN["Qwen via Groq · proposed state + citation"]
+      FACTS --> RULE["Independent deterministic policy decision"]
+      QWEN --> RULE
+      SIGNAL -.-> TRACE["Decision timeline · explain outcome"]
+      RULE -->|"Unsupported or mismatch"| FALL["Safe outcome · escalate or use policy fallback"]
+      RULE -->|"Supported information"| REPLY["Reply with policy source"]
+      RULE -->|"Eligible refund"| WAIT["Wait for simulated supervisor"]
+    end
+    subgraph ACTION["3. Simulated action · no real payment"]
+      WAIT -->|"Approve"| LEDGER{"Order already has a receipt?"}
+      WAIT -->|"Deny"| DENIED["No refund"]
+      LEDGER -->|"No"| ONCE["Write one simulated receipt"]
+      LEDGER -->|"Yes or retry"| DUP["Already processed · reuse original receipt"]
+    end
+    FALL --> TRACE
+    REPLY --> TRACE
+    DENIED --> TRACE
+    ONCE --> TRACE
+    DUP --> TRACE
+    classDef offline fill:#e8ece3,stroke:#65806d,color:#182b20;
+    classDef decision fill:#f4dfad,stroke:#80652e,color:#332818;
+    classDef done fill:#dbebde,stroke:#52785d,color:#1b3323;
+    class DATA,SPLIT,TRAIN,TEST,MODEL offline;
+    class RULE,WAIT,LEDGER decision;
+    class ONCE,DUP,TRACE done;
 ```
 
 ### Scaling boundaries
