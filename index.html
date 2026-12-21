@@ -5,6 +5,7 @@
 <title>Support Policy Guard</title>
 <style>
 *{box-sizing:border-box}body{background:#f1f4f8;color:#162539;margin:0;font:1rem/1.6 system-ui,sans-serif}main{max-width:46rem;margin:auto;padding:clamp(1.25rem,5vw,3rem)}header p{max-width:36rem}h1{font-size:clamp(2.3rem,8vw,4rem);letter-spacing:-.06em;line-height:1.03;margin:.35em 0}h2{margin:.55em 0;font-size:1.15rem}.eyebrow{color:#224d77;font-weight:750;letter-spacing:.12em;font-size:.76rem}fieldset{border:0;padding:0;margin:1.5rem 0}legend{font-weight:700;margin-bottom:.5rem}.buttons{display:flex;flex-wrap:wrap;gap:.5rem}button{font:inherit;font-weight:650;color:#183f62;background:white;border:1px solid #94aec8;border-radius:.5rem;padding:.5rem .75rem;cursor:pointer}button[aria-pressed=true],#approve{background:#173d63;color:#fff;border-color:#173d63}button:focus-visible{outline:3px solid #00746a;outline-offset:3px}.card{background:#fff;border:1px solid #cdd9e5;border-radius:.9rem;padding:1.25rem;box-shadow:0 .4rem 1rem #132b4b0a}blockquote{margin:0 0 1rem;padding-left:.75rem;border-left:3px solid #94aec8}#state{font-weight:750;margin-bottom:.25rem}#source{font-size:.9rem;color:#31516e}footer{margin-top:1rem;font-size:.9rem;color:#3c526b}
+.workbench{margin-top:2.5rem;padding-top:1.5rem;border-top:1px solid #adbac9}.workbench h2{font-size:1.8rem}.workbench form{display:grid;gap:.8rem;margin:1.25rem 0}.workbench input,.workbench textarea,.workbench select{display:block;width:100%;font:inherit;padding:.55rem;border:1px solid #94aec8;border-radius:.45rem;background:#fff;color:#162539}.workbench label{display:block;font-weight:700}.workbench form button{justify-self:start;background:#173d63;color:white}.workbench h3{font-size:1rem;margin-bottom:.2rem}.workbench ul,.workbench ol{padding-left:1.35rem}#case-error{color:#961e36;font-weight:700}#review{border-top:1px solid #cdd9e5;padding-top:.75rem}#review .buttons{margin:.75rem 0}button:disabled{opacity:.55;cursor:default}
 </style>
 <main>
 <header><div class="eyebrow">INDEPENDENT PORTFOLIO DEMO</div><h1>Support Policy Guard</h1><p>See how a support bot can cite an approved policy, escalate an unsupported answer, or wait for a human before a sensitive action.</p></header>
@@ -19,6 +20,33 @@
 <button type="button" id="approve" hidden>Approve simulated refund</button></section>
 <footer>Synthetic policies only. No customer data, payment integration, or real refunds.</footer>
 <noscript>Enable JavaScript to run the demo.</noscript>
+<section class="workbench" aria-labelledby="workbench-title">
+<div class="eyebrow">02 / AGENT WORKBENCH</div><h2 id="workbench-title">Follow a support case</h2>
+<p>Use a sample or ask about a synthetic order. Please do not enter personal data.</p>
+<div id="samples" class="buttons">
+<button type="button" data-order="A-104" data-question="Can I get a refund for this unused item?">Eligible refund</button>
+<button type="button" data-order="A-205" data-question="Can I get a refund?">Past return window</button>
+<button type="button" data-order="A-309" data-question="Why is my shipment late?">Late delivery</button>
+<button type="button" data-order="A-999" data-question="Where is my package?">Missing order</button>
+</div>
+<form id="case-form">
+<label>Demo order ID <input id="order" value="A-104" required pattern="[A-Z]-[0-9]{3}" maxlength="5"></label>
+<label>Customer request <textarea id="question" maxlength="500" required>Can I get a refund for this unused item?</textarea></label>
+<button type="submit">Run support case</button>
+</form>
+<p id="case-error" role="alert" hidden></p>
+<section id="case-result" class="card" aria-label="Case result" hidden>
+<div class="eyebrow" id="case-status" role="status"></div><p id="case-text"></p>
+<p id="case-queue" hidden></p>
+<div id="case-evidence" hidden><h3>Approved sources</h3><ul id="evidence-list"></ul></div>
+<h3>Decision timeline</h3><ol id="trace"></ol>
+<div id="review" hidden>
+<label>Simulated role <select id="role"><option value="agent">Support agent</option><option value="supervisor">Supervisor</option></select></label>
+<div class="buttons"><button type="button" id="review-approve">Approve simulation</button><button type="button" id="review-deny">Deny</button></div>
+<small>No real authentication, payment, or external handoff is performed.</small>
+</div>
+</section>
+</section>
 </main>
 <script type="module">
 import { evaluate, scenarios } from './guard.mjs';
@@ -69,5 +97,68 @@ approve.addEventListener('click', () => {
   buttons.find(button => button.dataset.case === scenario).focus();
 });
 render();
+
+const el = id => document.getElementById(id);
+let activeCase;
+let busy = false;
+const reviewButtons = [el('review-approve'), el('review-deny')];
+async function request(path, body) {
+  const response = await fetch(path, { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Request failed.');
+  return data;
+}
+function showError(error) {
+  el('case-error').hidden = !error;
+  el('case-error').textContent = error || '';
+}
+function setBusy(value) {
+  busy = value;
+  for (const button of [...el('samples').querySelectorAll('button'), el('case-form').querySelector('button'), ...reviewButtons]) button.disabled = value;
+}
+function fillList(id, entries) {
+  el(id).replaceChildren(...entries.map(entry => {
+    const li = document.createElement('li');
+    li.textContent = entry;
+    return li;
+  }));
+}
+function showCase(record) {
+  activeCase = record.id;
+  el('case-result').hidden = false;
+  el('case-status').textContent = record.orderId + ' / ' + record.state.replaceAll('_', ' ');
+  el('case-text').textContent = record.message;
+  el('case-queue').textContent = record.queue ? 'Routed to: ' + record.queue : '';
+  el('case-queue').hidden = !record.queue;
+  el('case-evidence').hidden = record.evidence.length === 0;
+  fillList('evidence-list', record.evidence.map(item => item.id + ' · ' + item.title + ': ' + item.text));
+  fillList('trace', record.trace.map(item => new Date(item.at).toISOString().slice(11,19) + ' UTC · ' + item.step + ': ' + item.detail));
+  el('review').hidden = record.state !== 'pending_review';
+}
+el('samples').addEventListener('click', event => {
+  const button = event.target.closest('button[data-order]');
+  if (!button || busy) return;
+  el('order').value = button.dataset.order;
+  el('question').value = button.dataset.question;
+  el('case-form').requestSubmit();
+});
+el('case-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (busy) return;
+  setBusy(true);
+  el('role').value = 'agent';
+  showError('');
+  try { showCase(await request('/api/cases', {orderId:el('order').value,question:el('question').value})); }
+  catch (error) { showError(error.message); }
+  finally { setBusy(false); }
+});
+reviewButtons.forEach(button => button.addEventListener('click', async () => {
+  if (busy || !activeCase) return;
+  setBusy(true);
+  showError('');
+  try { showCase(await request('/api/decisions', {caseId:activeCase,role:el('role').value,decision:button.id === 'review-approve' ? 'approve' : 'deny'})); }
+  catch (error) { showError(error.message); }
+  finally { setBusy(false); }
+}));
 </script>
 </html>
