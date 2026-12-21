@@ -67,11 +67,13 @@ test('workbench applies reviewer decisions once to the intended synthetic case',
   assert.equal((await post('/api/decisions',{caseId:id,role:'agent',decision:'approve'})).status,403);
   const reviewed = await (await post('/api/decisions',{caseId:id,role:'supervisor',decision:'approve'})).json();
   assert.equal(reviewed.state,'simulated_approved');
-  assert.equal(reviewed.trace.at(-1).step,'Supervisor decision');
-  assert.equal((await post('/api/decisions',{caseId:id,role:'supervisor',decision:'approve'})).status,409);
+  assert.equal(reviewed.trace.at(-1).step,'Refund ledger');
+  const repeated=await (await post('/api/decisions',{caseId:id,role:'supervisor',decision:'approve'})).json();
+  assert.equal(repeated.state,'already_processed');
+  assert.equal(repeated.receipt.id,reviewed.receipt.id);
   const second = await (await post('/api/cases',{orderId:'A-104',question:'Can I return this item?'})).json();
-  const denied = await (await post('/api/decisions',{caseId:second.id,role:'supervisor',decision:'deny'})).json();
-  assert.equal(denied.state,'denied');
+  assert.equal(second.state,'already_processed');
+  assert.equal(second.receipt.id,reviewed.receipt.id);
 });
 
 test('downloadable connector uses a separate server-only bearer token', async t => {
