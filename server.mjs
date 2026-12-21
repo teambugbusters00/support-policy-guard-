@@ -1,6 +1,21 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
+const indexHtml = await readFile(new URL('index.html', import.meta.url), 'utf8');
+const indexScript = indexHtml.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
+if (!indexScript) throw new Error('Demo module missing');
+const scriptHash = createHash('sha256').update(indexScript).digest('base64');
+const csp = [
+  "default-src 'none'",
+  "script-src 'self' 'sha256-" + scriptHash + "' https://cdn.jsdelivr.net",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'self'"
+].join('; ');
 import { evaluate, policy, scenarios } from './guard.mjs';
 
 import { makeWorkflow } from './agent.mjs';
@@ -18,6 +33,7 @@ const phrases = Object.freeze({
 
 export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env.GROQ_MODEL || 'qwen/qwen3.8-27b', fetcher = fetch, integrationToken = process.env.GUARD_API_TOKEN } = {}) {
   const workflow = makeWorkflow();
+  const integrationWorkflow = makeWorkflow();
   let inFlight;
   let cached;
   let nextRequest = 0;
@@ -67,7 +83,7 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
   let requests = 0;
   return http.createServer({ requestTimeout: 10000, headersTimeout: 5000 }, async (req, res) => {
     const send = (status, body, type = 'application/json; charset=utf-8') => {
-      res.writeHead(status, { 'content-type': type, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
+      res.writeHead(status, { 'content-type': type, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': csp });
       res.end(req.method === 'HEAD' ? undefined : body);
     };
     const json = (status, data) => send(status, JSON.stringify(data));
@@ -105,7 +121,9 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
         }
         const input = JSON.parse(Buffer.concat(chunks).toString());
         if (path === '/api/cases' || path === '/api/integration/cases') {
-          const record = workflow.create(input);
+          if (!input || typeof input !== 'object' || Array.isArray(input) ||
+              Object.keys(input).some(k => k !== 'orderId' && k !== 'question')) return json(400, { error: 'Expected orderId and question only.' });
+          const record = (path === '/api/integration/cases' ? integrationWorkflow : workflow).create(input);
           return record ? json(201, record) : json(400, { error: 'Enter a valid demo order ID and a question of up to 500 characters.' });
         }
         const result = workflow.decide(input);
@@ -126,7 +144,7 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
     if (!asset || !['GET', 'HEAD'].includes(req.method)) return json(404, { error: 'Not found' });
     try {
       if (path === '/connector.mjs') res.setHeader('content-disposition', 'attachment; filename="support-guard-connector.mjs"');
-      return send(200, await readFile(new URL(asset[0], import.meta.url)), asset[1]);
+      return send(200, path === '/' ? indexHtml : await readFile(new URL(asset[0], import.meta.url)), asset[1]);
     } catch {
       return json(500, { error: 'Static asset unavailable.' });
     }
