@@ -157,6 +157,11 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
     };
     const json = (status, data) => send(status, JSON.stringify(data));
     const path = req.url?.split('?')[0];
+    if (path === '/demo/session' && req.method === 'GET') {
+      if (req.headers['sec-fetch-site'] === 'cross-site') return json(403,{error:'Use the same-origin demo.'});
+      const session = startDemoSession(req, res);
+      return json(200,{csrf:session.csrf});
+    }
     const demo = ['/demo/cases', '/demo/decisions', '/demo/policy-answer'].includes(path);
     if ((path?.startsWith('/api/') || demo) && req.method === 'POST') {
       if (Date.now() >= windowEnds) { windowEnds = Date.now() + WINDOW_MS; requests = 0; }
