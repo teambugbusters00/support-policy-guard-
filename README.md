@@ -1,19 +1,21 @@
 # Support Policy Guard
 
-An independent portfolio demo of a decision layer for support bots: cite an approved policy, escalate when evidence is stale or missing, and require a human decision for sensitive actions.
+An independent portfolio demo: cite an approved policy, escalate stale evidence, and show a human approval step before a **simulated** refund.
 
-## Try it locally
+## Run locally
 
-From the repository folder, run `python3 -m http.server 8000` and open [http://localhost:8000](http://localhost:8000). The demo needs no package install, account, or API key. Use a local server rather than opening the HTML file directly because it imports a JavaScript module.
+Use Node.js 24. From this repository, run `node server.mjs` and visit [http://localhost:8000](http://localhost:8000). Run all tests with `node --test`.
 
-| Scenario | Expected behavior |
-| --- | --- |
-| Policy question | Returns the approved 30-day policy with a citation. |
-| Outdated policy | Escalates instead of answering from superseded material. |
-| Refund request | Waits for approval; clicking approve records only a simulation. |
+Set `GROQ_API_KEY` securely in your local environment to enable **Try Groq answer**. `GROQ_MODEL` is optional and defaults to `qwen/qwen3.8-27b`. Never put the key in the frontend or commit it. Without a key the three original scenarios still work, and the Groq button reports the policy fallback.
 
-Run the three decision-rule tests with Node.js 22+: `node --test guard.test.mjs`.
+## Deploy as one Render Web Service
 
-## Scope
+- Runtime: Node.js 24
+- Build command: `node --test`
+- Start command: `node server.mjs`
+- Health check: `/healthz`
+- Environment: add `GROQ_API_KEY` in the Render Dashboard, not on GitHub
 
-This is a deterministic prototype with synthetic cases, not an LLM or a production authorization layer. It uses a fixed mapping from scenarios to source IDs; it does not perform retrieval or verify the accuracy of generated claims. The browser approval button demonstrates the interaction only; it does not authenticate a reviewer or perform any external action. A production version would validate the active policy and enforce authenticated approvals and audit logging on the server.
+## Scope and safeguards
+
+The backend calls Groq only for a fixed synthetic question. The model selects between pre-approved phrasings; unapproved output falls back to the canonical policy. One upstream attempt per ten minutes per process limits usage. Stale-policy escalation and simulated refund approval do not use the model. There is no payment endpoint, authentication flow, retrieval pipeline, or real customer data. Do not use this prototype as a production authorization layer.
