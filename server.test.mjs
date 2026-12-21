@@ -150,3 +150,29 @@ test('a recruiter session exercises the live backend without an integration toke
   const model=await (await fetch(url+'/demo/policy-answer',{method:'POST',headers:session})).json();
   assert.equal(model.provider,'policy-fallback');
 });
+
+test('a typed order triggers a live model request with policy data only, not the original question', async t => {
+  let calls=0;
+  const url=await listen(t,{key:'mock',fetcher:async (_url,req)=>{
+    calls++;
+    const sent=JSON.parse(req.body);
+    assert.equal(sent.model,'qwen/qwen3.8-27b');
+    assert.match(sent.messages[1].content,/pending_review|escalated/);
+    assert.doesNotMatch(sent.messages[1].content,/PRIVATE-SENTINEL|A-104|A-108/);
+    return Response.json({choices:[{message:{content:calls===1?'plain':'not a permitted label'}}]});
+  }});
+  const page=await fetch(url);
+  const csrf=(await page.text()).match(/name="demo-csrf" content="([^"]+)"/)[1];
+  const cookie=page.headers.get('set-cookie').split(';')[0];
+  const run=async orderId=>(await fetch(url+'/demo/cases',{method:'POST',headers:{cookie,'x-demo-csrf':csrf,'content-type':'application/json'},body:JSON.stringify({orderId,question:'refund PRIVATE-SENTINEL'})})).json();
+  const found=await run('104');
+  assert.equal(found.orderId,'A-104');
+  assert.equal(found.state,'pending_review');
+  assert.equal(found.ai.provider,'groq');
+  const missing=await run('108');
+  assert.equal(missing.orderId,'A-108');
+  assert.equal(missing.state,'escalated');
+  assert.deepEqual(missing.evidence,[]);
+  assert.equal(missing.ai.reason,'unapproved_output');
+  assert.equal(calls,2);
+});
