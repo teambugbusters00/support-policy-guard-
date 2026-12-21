@@ -49,7 +49,7 @@ flowchart TD
   D -->|"Eligible refund"| G["Human-in-the-loop: wait for demo supervisor"]
   G --> H["One-time simulated decision + audit trace"]
   H --> I["Now: bounded in-memory case store"]
-  B --> J["Optional Groq: synthetic input, fixed allowed outputs, deadline and cache"]
+  B --> J["Qwen: structured assessment, guard cross-check and deadline"]
   J -->|"Failure or invalid output"| E
   I -.-> K["Scale next: shared database + atomic review transition"]
   B -.-> L["Scale next: distributed rate limits + multiple stateless instances"]
@@ -64,4 +64,4 @@ This free demo runs on a single instance. It bounds request size, request durati
 
 The browser sandbox cannot modify cases created by a token-authenticated integration. The backend serves only allowlisted assets, validates the accepted case fields and bounds requests. The page uses CSP with a hash for its own inline script, a restricted Mermaid CDN entry and no framing. Tokens and Groq keys are not sent to the browser. The optional model only receives a hardcoded synthetic question and can select allowed reply labels; other output never becomes an answer. These protections do not turn the demo supervisor switch into production authentication.
 
-The quick-fill buttons only populate inputs; **Run support case** calls Render and shows the HTTP status, response time and case ID. Valid example orders: A-104, A-205 and A-309. A typed ID like 108 becomes A-108 and escalates if missing. Each demo run can call Groq for a customer-facing phrasing, but it passes only a synthetic workflow decision and approved policy text, not the user’s input, order ID or private data. The model chooses between pre-approved sentences. It cannot change the case result or issue a refund. Limits or failures visibly use the policy fallback.
+The quick-fill buttons only populate inputs; **Run support case** calls Render and shows the HTTP status, response time and case ID. Valid example orders: A-104, A-205 and A-309. A typed ID like 108 becomes A-108 and escalates if missing. Each run asks Qwen to propose the outcome and policy citation from synthetic order facts and approved policies. Qwen does not receive raw input or the order ID. The backend independently derives and validates the result; disagreements, invalid output and provider errors visibly fall back to the backend decision. Qwen cannot bypass supervisor approval or issue a refund.
