@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 const indexHtml = await readFile(new URL('index.html', import.meta.url), 'utf8');
@@ -24,7 +24,6 @@ const endpoint = 'https://api.groq.com/openai/v1/chat/completions';
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/guard.mjs', ['guard.mjs', 'text/javascript; charset=utf-8']],
-  ['/agent.mjs', ['agent.mjs', 'text/javascript; charset=utf-8']],
   ['/connector.mjs', ['connector.mjs', 'text/javascript; charset=utf-8']],
 ]);
 const phrases = Object.freeze({
@@ -35,6 +34,26 @@ const phrases = Object.freeze({
 export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env.GROQ_MODEL || 'qwen/qwen3.8-27b', fetcher = fetch, integrationToken = process.env.GUARD_API_TOKEN } = {}) {
   const workflow = makeWorkflow();
   const integrationWorkflow = makeWorkflow();
+  const demoSessions = new Map();
+  function getDemoSession(req) {
+    const cookie = req.headers.cookie?.match(/(?:^|;\s*)spg_demo=([a-f0-9-]{36})(?:;|$)/i)?.[1];
+    const session = cookie && demoSessions.get(cookie);
+    if (!session || session.expiresAt <= Date.now()) return null;
+    return session;
+  }
+  function startDemoSession(req, res) {
+    const existing = getDemoSession(req);
+    if (existing) return existing;
+    for (const [id, entry] of demoSessions) {
+      if (entry.expiresAt <= Date.now()) demoSessions.delete(id);
+    }
+    if (demoSessions.size >= 300) demoSessions.delete(demoSessions.keys().next().value);
+    const id = randomUUID();
+    const session = { csrf: randomUUID(), expiresAt: Date.now() + 900_000, requests: 0, workflow: makeWorkflow({limit:16}) };
+    demoSessions.set(id, session);
+    res.setHeader('set-cookie', 'spg_demo=' + id + '; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=Strict');
+    return session;
+  }
   let inFlight;
   let cached;
   let nextRequest = 0;
@@ -89,7 +108,8 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
     };
     const json = (status, data) => send(status, JSON.stringify(data));
     const path = req.url?.split('?')[0];
-    if (path?.startsWith('/api/') && req.method === 'POST') {
+    const demo = ['/demo/cases', '/demo/decisions', '/demo/policy-answer'].includes(path);
+    if ((path?.startsWith('/api/') || demo) && req.method === 'POST') {
       if (Date.now() >= windowEnds) { windowEnds = Date.now() + WINDOW_MS; requests = 0; }
       if (active >= 16 || requests >= 120) {
         res.setHeader('retry-after', String(Math.max(1, Math.ceil((windowEnds - Date.now()) / 1000))));
@@ -102,13 +122,21 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
       res.once('finish', release);
       res.once('close', release);
     }
+    let demoSession;
+    if (demo) {
+      demoSession = getDemoSession(req);
+      if (!demoSession || demoSession.csrf !== req.headers['x-demo-csrf'] || req.headers['sec-fetch-site'] === 'cross-site') {
+        return json(401, { error: 'Demo session missing or expired. Reload the page.' });
+      }
+      if (++demoSession.requests > 30) return json(429, { error: 'Demo session limit reached.' });
+    }
     if (['/api/integration/cases', '/api/cases', '/api/decisions', '/api/policy-answer'].includes(path)) {
       if (!integrationToken) return json(401, { error: 'Unauthorized' });
       const got = Buffer.from(req.headers.authorization || '');
       const expected = Buffer.from('Bearer ' + integrationToken);
       if (got.length !== expected.length || !timingSafeEqual(got, expected)) return json(401, { error: 'Unauthorized' });
     }
-    if (['/api/cases', '/api/decisions', '/api/integration/cases'].includes(path) && req.method === 'POST') {
+    if (['/api/cases', '/api/decisions', '/api/integration/cases', '/demo/cases', '/demo/decisions'].includes(path) && req.method === 'POST') {
       if (req.headers['sec-fetch-site'] === 'cross-site') return json(403, { error: 'Use the same-origin demo.' });
       if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return json(415, { error: 'Expected JSON.' });
       if (Number(req.headers['content-length'] || 0) > 2048) return json(413, { error: 'Request too large.' });
@@ -121,20 +149,20 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
           chunks.push(chunk);
         }
         const input = JSON.parse(Buffer.concat(chunks).toString());
-        if (path === '/api/cases' || path === '/api/integration/cases') {
+        if (['/api/cases','/api/integration/cases','/demo/cases'].includes(path)) {
           if (!input || typeof input !== 'object' || Array.isArray(input) ||
               Object.keys(input).some(k => k !== 'orderId' && k !== 'question')) return json(400, { error: 'Expected orderId and question only.' });
-          const record = (path === '/api/integration/cases' ? integrationWorkflow : workflow).create(input);
+          const record = (demoSession?.workflow ?? (path === '/api/integration/cases' ? integrationWorkflow : workflow)).create(input);
           return record ? json(201, record) : json(400, { error: 'Enter a valid demo order ID and a question of up to 500 characters.' });
         }
-        const result = workflow.decide(input);
+        const result = (demoSession?.workflow ?? workflow).decide(input);
         return json(result.status, result.record ?? { error: 'No review decision accepted. Check role and case status.' });
       } catch {
         return json(400, { error: 'Invalid request.' });
       }
     }
     if (path === '/healthz' && req.method === 'GET') return json(200, { ok: true });
-    if (path === '/api/policy-answer' && req.method === 'POST') {
+    if (['/api/policy-answer','/demo/policy-answer'].includes(path) && req.method === 'POST') {
       // This endpoint accepts no input and sends only synthetic fixtures to Groq.
       if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] || 0) !== 0) {
         return json(400, { error: 'This endpoint does not accept a body.' });
@@ -145,7 +173,7 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
     if (!asset || !['GET', 'HEAD'].includes(req.method)) return json(404, { error: 'Not found' });
     try {
       if (path === '/connector.mjs') res.setHeader('content-disposition', 'attachment; filename="support-guard-connector.mjs"');
-      return send(200, path === '/' ? indexHtml : await readFile(new URL(asset[0], import.meta.url)), asset[1]);
+      return send(200, path === '/' ? indexHtml.replace('DEMO_CSRF_PLACEHOLDER', startDemoSession(req, res).csrf) : await readFile(new URL(asset[0], import.meta.url)), asset[1]);
     } catch {
       return json(500, { error: 'Static asset unavailable.' });
     }
