@@ -40,7 +40,7 @@ Download [the Node.js connector](connector.mjs) or use `POST /api/integration/ca
 
 ```mermaid
 flowchart TD
-  A["Chatbot backend: API client"] -->|"HTTPS + Bearer token"| B["Guard: request-size, rate and concurrency limits"]
+  A["Chatbot backend: API client"] -->|"HTTPS + Bearer token"| B["Guard: token check, schema, rate and concurrency limits"]
   B --> C["Deterministic rules: synthetic order lookup + versioned policy"]
   C --> D{"Workflow state machine"}
   D -->|"Supported"| E["Reply with policy citation"]
@@ -48,7 +48,7 @@ flowchart TD
   D -->|"Eligible refund"| G["Human-in-the-loop: wait for demo supervisor"]
   G --> H["One-time simulated decision + audit trace"]
   H --> I["Now: bounded in-memory case store"]
-  B --> J["Optional Groq call: deadline, single-flight and TTL cache"]
+  B --> J["Optional Groq: synthetic input, fixed allowed outputs, deadline and cache"]
   J -->|"Failure or invalid output"| E
   I -.-> K["Scale next: shared database + atomic review transition"]
   B -.-> L["Scale next: distributed rate limits + multiple stateless instances"]
@@ -58,3 +58,7 @@ flowchart TD
 ### Scaling boundaries
 
 This free demo runs on a single instance. It bounds request size, request duration, concurrent API work and requests per minute; the optional model call has a deadline, one in-flight call, a cache and deterministic fallback. In-memory records are intentionally bounded and are not durable. Before horizontal scaling, move cases and the audit trail to a shared database, use atomic conditional updates for review, and use a shared rate limiter. Real handoffs need an authenticated reviewer, an idempotent action sink, and a durable queue. The diagram marks these as future changes, not deployed components.
+
+### Security boundaries
+
+The browser sandbox cannot modify cases created by a token-authenticated integration. The backend serves only allowlisted assets, validates the accepted case fields and bounds requests. The page uses CSP with a hash for its own inline script, a restricted Mermaid CDN entry and no framing. Tokens and Groq keys are not sent to the browser. The optional model only receives a hardcoded synthetic question and can select allowed reply labels; other output never becomes an answer. These protections do not turn the demo supervisor switch into production authentication.
