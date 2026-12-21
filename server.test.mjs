@@ -173,6 +173,7 @@ test('Qwen assesses synthetic eligibility and the backend rejects a false approv
   const found=await run('104');
   assert.equal(found.orderId,'A-104');
   assert.equal(found.state,'pending_review');
+  assert.ok(['routine','review','unsure'].includes(found.detection.label));
   assert.equal(found.ai.verified,true);
   assert.equal(found.trace.at(-1).step,'Qwen assessment');
   const expired=await run('205');
