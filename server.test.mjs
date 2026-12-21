@@ -124,9 +124,29 @@ test('unauthenticated callers cannot access any business API route', async t => 
     assert.equal((await fetch(url + path,{method:'POST',headers:auth('wrong')})).status,401);
   }
   assert.equal((await fetch(url+'/healthz')).status,200);
-  assert.equal((await fetch(url+'/agent.mjs')).status,200);
+  assert.equal((await fetch(url+'/agent.mjs')).status,404);
 });
 test('API is locked even when the server token has not been configured', async t => {
   const url = await listen(t,{key:'',integrationToken:''});
   assert.equal((await fetch(url+'/api/policy-answer',{method:'POST',headers:auth()})).status,401);
+});
+
+test('a recruiter session exercises the live backend without an integration token', async t => {
+  const url=await listen(t,{key:'',integrationToken:''});
+  const page=await fetch(url);
+  const body=await page.text();
+  const cookie=page.headers.get('set-cookie').split(';')[0];
+  const csrf=body.match(/name="demo-csrf" content="([^"]+)"/)[1];
+  const send=(route,input,headers={}) => fetch(url+route,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(input)});
+  const payload={orderId:'A-104',question:'Can I get a refund?'};
+  assert.equal((await send('/demo/cases',payload)).status,401);
+  assert.equal((await send('/demo/cases',payload,{cookie})).status,401);
+  const session={cookie,'x-demo-csrf':csrf};
+  const result=await (await send('/demo/cases',payload,session)).json();
+  assert.equal(result.state,'pending_review');
+  const approved=await (await send('/demo/decisions',{caseId:result.id,role:'supervisor',decision:'approve'},session)).json();
+  assert.equal(approved.state,'simulated_approved');
+  assert.equal((await send('/api/integration/cases',payload,session)).status,401);
+  const model=await (await fetch(url+'/demo/policy-answer',{method:'POST',headers:session})).json();
+  assert.equal(model.provider,'policy-fallback');
 });
