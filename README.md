@@ -6,7 +6,7 @@ An independent portfolio demo: cite an approved policy, escalate stale evidence,
 
 Use Node.js 24. From this repository, run `node server.mjs` and visit [http://localhost:8000](http://localhost:8000). Run all tests with `node --test`.
 
-Set `GROQ_API_KEY` and `GUARD_API_TOKEN` securely in your server environment to enable authenticated `POST /api/policy-answer`. `GROQ_MODEL` is optional and defaults to `qwen/qwen3.8-27b`. Never put the key in the frontend or commit it. Without a Groq key the authenticated answer endpoint uses the policy fallback. The public browser sandbox runs locally without either key.
+Set `GROQ_API_KEY` and `GUARD_API_TOKEN` securely in your server environment to enable authenticated `POST /api/policy-answer`. `GROQ_MODEL` is optional and defaults to `qwen/qwen3.8-27b`. Never put the key in the frontend or commit it. Without a Groq key the authenticated answer endpoint uses the policy fallback. The public browser sandbox calls the live server with a short-lived anonymous session, without storing a private key in the browser.
 
 ## Deploy as one Render Web Service
 
@@ -36,10 +36,11 @@ The workbench routing is deterministic; the separately labeled Groq button is mo
 
 ## Connect a chatbot backend
 
-Download [the Node.js connector](connector.mjs) or use `POST /api/integration/cases` with JSON containing `orderId` and `question`. Set `GUARD_API_TOKEN` on the Guard server and the same value as `SUPPORT_GUARD_TOKEN` on your chatbot server. The connector is server-side only. This API evaluates a case, not a real refund. The browser sandbox runs entirely on synthetic fixtures in the browser, with no API access or token. All case, decision, and model API routes reject unauthenticated requests. A valid token can still be used by a server or an authorized CLI client; we do not rely on the User-Agent header.
+Download [the Node.js connector](connector.mjs) or use `POST /api/integration/cases` with JSON containing `orderId` and `question`. Set `GUARD_API_TOKEN` on the Guard server and the same value as `SUPPORT_GUARD_TOKEN` on your chatbot server. The connector is server-side only. This API evaluates a case, not a real refund. The browser sandbox accesses separate synthetic demo endpoints using a short-lived anonymous session and an anti-CSRF value. The integration API and server-side case, decision, and model endpoints require a Bearer token. Anonymous sessions are not logins or automation-proof; a client can obtain one by visiting the public demo. Each demo session has isolated synthetic case state and an upper request limit. Bare requests without session or token credentials are rejected. A valid token can still be used by a server or an authorized CLI client; we do not rely on the User-Agent header.
 
 ```mermaid
 flowchart TD
+  P["Recruiter browser"] -->|"Short-lived session + CSRF check"| B
   A["Chatbot backend: API client"] -->|"HTTPS + Bearer token"| B["Guard: token check, schema, rate and concurrency limits"]
   B --> C["Deterministic rules: synthetic order lookup + versioned policy"]
   C --> D{"Workflow state machine"}
