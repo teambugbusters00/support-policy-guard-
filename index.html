@@ -20,8 +20,7 @@
 <div id="case-evidence" hidden><h3>Approved policy</h3><ul id="evidence-list"></ul></div><h3>Decision timeline</h3><ol id="trace"></ol>
 <div id="review" hidden><label>Simulated role <select id="role"><option value="agent">Support agent</option><option value="supervisor">Supervisor</option></select></label><div class="buttons"><button type="button" id="review-approve">Approve simulation</button><button type="button" id="review-deny">Deny</button></div><small>Roles and decisions in this sandbox are simulated.</small></div>
 </div></div></div></section>
-<section id="training" class="section"><div class="tag">02 / Detector training</div><h2>See what the model learned to flag.</h2><div class="card"><p>A small supervised model trained on synthetic examples flags refund-action requests for review and leaves routine policy or tracking questions unflagged. If the signal is weak, it abstains. It cannot approve or reject a refund.</p><p id="training-result" class="quiet" role="status">Loading held-out results…</p><a class="button" href="/dataset.json" download="support-review-dataset.json">Download synthetic dataset</a></div></section>
-<section id="workflow" class="section"><div class="tag">03 / Decision path</div><h2>How a case moves through the system.</h2><div class="card"><p class="quiet">Solid lines: implemented. Dashed lines: proposed after moving shared state out of memory.</p><div id="diagram" aria-label="Mermaid decision workflow"></div><div id="diagram-fallback" class="flow-fallback"><span>Chatbot backend</span> → <span>Guard API</span> → <span>Order and policy check</span> → <span>Reply, escalate, or wait for a supervisor</span></div>
+<section id="workflow" class="section"><div class="tag">02 / Decision path</div><h2>How a case moves through the system.</h2><div class="card"><p class="quiet">Solid lines: implemented. Dashed lines: proposed after moving shared state out of memory.</p><div id="diagram" aria-label="Mermaid decision workflow"></div><div id="diagram-fallback" class="flow-fallback"><span>Chatbot backend</span> → <span>Guard API</span> → <span>Order and policy check</span> → <span>Reply, escalate, or wait for a supervisor</span></div>
 <template id="mermaid-source">flowchart TD
   P["Recruiter browser"] -->|"Short-lived session + CSRF check"| B
   A["Chatbot backend: API client"] -->|"HTTPS + Bearer token"| B["Guard: token check, schema, rate and concurrency limits"]
@@ -37,7 +36,7 @@
   I -.-> K["Scale next: shared database + atomic review transition"]
   B -.-> L["Scale next: distributed rate limits + multiple stateless instances"]
   F -.-> M["Scale next: durable queue + retry / idempotency keys"]</template></div></section>
-<section id="integrate" class="section"><div class="tag">04 / Integration</div><h2>Connect your chatbot backend.</h2><div class="cols">
+<section id="integrate" class="section"><div class="tag">03 / Integration</div><h2>Connect your chatbot backend.</h2><div class="cols">
 <div class="card"><div class="subheading">1. Download and configure</div><p><a class="button" href="/connector.mjs" download="support-guard-connector.mjs">Download Node.js connector</a></p><p>Set <code>GUARD_API_TOKEN</code> on your Guard deployment and the same value as <code>SUPPORT_GUARD_TOKEN</code> in your chatbot backend. Never add either value to browser code. Groq uses a separate <code>GROQ_API_KEY</code>.</p><p class="quiet">A private token is required for the connector. The public sandbox calls the live backend through a temporary session. It only sees synthetic data and cannot reach protected integration cases.</p></div>
 <div class="card"><button type="button" id="copy">Copy</button><div class="subheading">2. Call from your server</div><pre id="example">import { createSupportGuard }
   from './support-guard-connector.mjs';
@@ -163,9 +162,6 @@ el('copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(el('example').textContent); el('copy').textContent = 'Copied'; }
   catch { el('copy').textContent = 'Select code to copy'; }
 });
-fetch('/detector-metrics').then(r=>{if(!r.ok)throw Error('Unavailable'); return r.json();}).then(m=>{
-  el('training-result').textContent = m.training+' training examples · '+m.heldOut+' held-out · '+m.correct+' correct · '+m.falsePositives+' false alarms · '+m.falseNegatives+' missed reviews · '+m.unsure+' abstained. Synthetic evaluation only.';
-}).catch(()=>{el('training-result').textContent='Held-out results unavailable.';});
 if ('IntersectionObserver' in window) {
   const observer = new IntersectionObserver(async ([entry]) => {
     if (!entry?.isIntersecting) return;
