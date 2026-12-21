@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Support Policy Guard</title>
+<style>
+*{box-sizing:border-box}body{background:#f1f4f8;color:#162539;margin:0;font:1rem/1.6 system-ui,sans-serif}main{max-width:46rem;margin:auto;padding:clamp(1.25rem,5vw,3rem)}header p{max-width:36rem}h1{font-size:clamp(2.3rem,8vw,4rem);letter-spacing:-.06em;line-height:1.03;margin:.35em 0}h2{margin:.55em 0;font-size:1.15rem}.eyebrow{color:#224d77;font-weight:750;letter-spacing:.12em;font-size:.76rem}fieldset{border:0;padding:0;margin:1.5rem 0}legend{font-weight:700;margin-bottom:.5rem}.buttons{display:flex;flex-wrap:wrap;gap:.5rem}button{font:inherit;font-weight:650;color:#183f62;background:white;border:1px solid #94aec8;border-radius:.5rem;padding:.5rem .75rem;cursor:pointer}button[aria-pressed=true],#approve{background:#173d63;color:#fff;border-color:#173d63}button:focus-visible{outline:3px solid #00746a;outline-offset:3px}.card{background:#fff;border:1px solid #cdd9e5;border-radius:.9rem;padding:1.25rem;box-shadow:0 .4rem 1rem #132b4b0a}blockquote{margin:0 0 1rem;padding-left:.75rem;border-left:3px solid #94aec8}#state{font-weight:750;margin-bottom:.25rem}#source{font-size:.9rem;color:#31516e}footer{margin-top:1rem;font-size:.9rem;color:#3c526b}
+</style>
+<main>
+<header><div class="eyebrow">INDEPENDENT PORTFOLIO DEMO</div><h1>Support Policy Guard</h1><p>See how a support bot can cite an approved policy, escalate an unsupported answer, or wait for a human before a sensitive action.</p></header>
+<fieldset><legend>Choose a scenario</legend><div class="buttons">
+<button type="button" data-case="policy" aria-pressed="true">Policy question</button>
+<button type="button" data-case="stale" aria-pressed="false">Outdated policy</button>
+<button type="button" data-case="refund" aria-pressed="false">Refund request</button>
+</div></fieldset>
+<section class="card"><h2>Customer request</h2><blockquote id="prompt"></blockquote>
+<div role="status" aria-live="polite"><div id="state"></div><div id="result"></div><p id="source" hidden></p></div>
+<button type="button" id="approve" hidden>Approve simulated refund</button></section>
+<footer>Synthetic policies only. No AI model, customer data, payment integration, or real refunds.</footer>
+<noscript>Enable JavaScript to run the demo.</noscript>
+</main>
+<script type="module">
+import { evaluate, scenarios } from './guard.mjs';
+const buttons = [...document.querySelectorAll('[data-case]')];
+const approve = document.querySelector('#approve');
+const source = document.querySelector('#source');
+const labels = { answer: 'Answered with policy', escalate: 'Escalated to a human', needs_approval: 'Waiting for approval', simulated: 'Simulation complete' };
+let scenario = 'policy';
+function render(approved = false) {
+  const { state, text, source: cited } = evaluate(scenario, { approved });
+  document.querySelector('#prompt').textContent = scenarios[scenario].prompt;
+  document.querySelector('#state').textContent = labels[state];
+  document.querySelector('#result').textContent = text;
+  source.hidden = !cited;
+  source.textContent = cited ? 'Source: ' + cited.title + ' (' + cited.id + ') — ' + cited.text : '';
+  approve.hidden = state !== 'needs_approval';
+  buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.case === scenario)));
+}
+buttons.forEach(button => button.addEventListener('click', () => { scenario = button.dataset.case; render(); }));
+approve.addEventListener('click', () => {
+  if (scenario !== 'refund' || approve.hidden) return;
+  render(true);
+  buttons.find(button => button.dataset.case === scenario).focus();
+});
+render();
+</script>
+</html>
