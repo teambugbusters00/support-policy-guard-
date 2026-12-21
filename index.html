@@ -18,12 +18,12 @@
   "evidence": [{ "id": "RETURNS-003" }] }</pre>
 <div class="reply">The bot can tell the customer it’s under review. It should not say the refund was issued.</div></aside></section>
 <section id="workbench" class="section workbench"><div class="tag">01 / Live backend sandbox</div><h2>Run the request your bot would send.</h2>
-<p>Pick a case or type a new question about a demo order. Don’t include personal data.</p>
+<p>Samples fill the form only. Edit the ID or question, then press Run to call the live Render backend. Don’t enter personal data.</p>
 <div class="cols"><div class="card"><div class="subheading">Request</div>
-<div id="samples" class="buttons"><button type="button" data-order="A-104" data-question="Can I get a refund for this unused item?">Eligible refund</button><button type="button" data-order="A-205" data-question="Can I get a refund?">Past return window</button><button type="button" data-order="A-309" data-question="Why is my shipment late?">Late delivery</button><button type="button" data-order="A-999" data-question="Where is my package?">Missing order</button></div>
-<form id="case-form"><label>Demo order ID <input id="order" value="A-104" required pattern="[A-Z]-[0-9]{3}" maxlength="5"></label><label>Customer request <textarea id="question" maxlength="500" required>Can I get a refund for this unused item?</textarea></label><button type="submit">Run support case</button></form><p id="case-error" role="alert" hidden></p>
+<p class="quiet"><b>Available orders:</b> A-104 delivered 12 days ago · A-205 delivered 43 days ago · A-309 shipment overdue. Other IDs are not in this demo order store.</p><div id="samples" class="buttons"><button type="button" data-order="A-104" data-question="Can I get a refund for this unused item?">Eligible refund</button><button type="button" data-order="A-205" data-question="Can I get a refund?">Past return window</button><button type="button" data-order="A-309" data-question="Why is my shipment late?">Late delivery</button><button type="button" data-order="A-999" data-question="Where is my package?">Missing order</button></div>
+<form id="case-form"><label>Demo order ID <input id="order" value="A-104" required pattern="([A-Za-z]-)?[0-9]{3}" maxlength="5"></label><label>Customer request <textarea id="question" maxlength="500" required>Can I get a refund for this unused item?</textarea></label><button type="submit">Run support case</button></form><p id="case-error" role="alert" hidden></p><p id="api-log" class="quiet" aria-live="polite" hidden></p>
 </div><div class="card panel"><div class="subheading">Decision record</div><p id="case-empty">Run a request to see the decision, policy citation and audit timeline.</p><div id="case-result" hidden>
-<div class="eyebrow" id="case-status" role="status"></div><p id="case-text"></p><p id="case-queue" hidden></p>
+<div class="eyebrow" id="case-status" role="status"></div><p id="case-text"></p><div id="case-ai" hidden><h3>Customer-facing reply</h3><p id="case-ai-text"></p><p id="case-ai-source" class="quiet"></p></div><p id="case-queue" hidden></p>
 <div id="case-evidence" hidden><h3>Approved policy</h3><ul id="evidence-list"></ul></div><h3>Decision timeline</h3><ol id="trace"></ol>
 <div id="review" hidden><label>Simulated role <select id="role"><option value="agent">Support agent</option><option value="supervisor">Supervisor</option></select></label><div class="buttons"><button type="button" id="review-approve">Approve simulation</button><button type="button" id="review-deny">Deny</button></div><small>Roles and decisions in this sandbox are simulated.</small></div>
 </div></div></div></section>
@@ -61,7 +61,9 @@ let activeCase;
 let busy = false;
 const reviewButtons = [el('review-approve'), el('review-deny')];
 const csrf = document.querySelector('meta[name="demo-csrf"]').content;
-async function request(path, body) {
+async function request(path, body, log = false) {
+  const start = performance.now();
+  if (log) { el('api-log').hidden=false; el('api-log').textContent='POST '+path+' · waiting for Render'; }
   const headers = {'x-demo-csrf':csrf};
   const options = {method:'POST',headers};
   if (body) {
@@ -70,6 +72,7 @@ async function request(path, body) {
   }
   const response = await fetch(path, options);
   const data = await response.json();
+  if (log) el('api-log').textContent='POST '+path+' · HTTP '+response.status+' · '+Math.round(performance.now()-start)+' ms'+(data.id?' · case '+data.id.slice(0,8):'');
   if (!response.ok) throw new Error(data.error || 'Request failed.');
   return data;
 }
@@ -94,6 +97,9 @@ function showCase(record) {
   el('case-empty').hidden = true;
   el('case-status').textContent = record.orderId + ' / ' + record.state.replaceAll('_', ' ');
   el('case-text').textContent = record.message;
+  el('case-ai').hidden = !record.ai;
+  el('case-ai-text').textContent = record.ai?.text || '';
+  el('case-ai-source').textContent = !record.ai ? '' : record.ai.provider === 'groq' ? 'Live Groq call · '+record.ai.model : 'Policy fallback · '+record.ai.reason.replaceAll('_',' ');
   el('case-queue').textContent = record.queue ? 'Routed to: ' + record.queue : '';
   el('case-queue').hidden = !record.queue;
   el('case-evidence').hidden = record.evidence.length === 0;
@@ -106,7 +112,7 @@ el('samples').addEventListener('click', event => {
   if (!button || busy) return;
   el('order').value = button.dataset.order;
   el('question').value = button.dataset.question;
-  el('case-form').requestSubmit();
+  el('order').focus();
 });
 el('case-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -114,7 +120,7 @@ el('case-form').addEventListener('submit', async event => {
   setBusy(true);
   el('role').value = 'agent';
   showError('');
-  try { showCase(await request('/demo/cases', {orderId:el('order').value,question:el('question').value})); }
+  try { showCase(await request('/demo/cases', {orderId:el('order').value,question:el('question').value},true)); }
   catch (error) { showError(error.message); }
   finally { setBusy(false); }
 });
