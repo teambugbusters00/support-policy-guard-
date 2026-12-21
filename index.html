@@ -23,11 +23,12 @@
 <p class="quiet"><b>Available orders:</b> A-104 delivered 12 days ago · A-205 delivered 43 days ago · A-309 shipment overdue. Other IDs are not in this demo order store.</p><div id="samples" class="buttons"><button type="button" data-order="A-104" data-question="Can I get a refund for this unused item?">Eligible refund</button><button type="button" data-order="A-205" data-question="Can I get a refund?">Past return window</button><button type="button" data-order="A-309" data-question="Why is my shipment late?">Late delivery</button><button type="button" data-order="A-999" data-question="Where is my package?">Missing order</button></div>
 <form id="case-form"><label>Demo order ID <input id="order" value="A-104" required pattern="([A-Za-z]-)?[0-9]{3}" maxlength="5"></label><label>Customer request <textarea id="question" maxlength="500" required>Can I get a refund for this unused item?</textarea></label><button type="submit">Run support case</button></form><p id="case-error" role="alert" hidden></p><p id="api-log" class="quiet" aria-live="polite" hidden></p>
 </div><div class="card panel"><div class="subheading">Decision record</div><p id="case-empty">Run a request to see the decision, policy citation and audit timeline.</p><div id="case-result" hidden>
-<div class="eyebrow" id="case-status" role="status"></div><p id="case-text"></p><div id="case-ai" hidden><h3>Qwen eligibility assessment</h3><p id="case-ai-text"></p><p id="case-ai-source" class="quiet"></p></div><p id="case-queue" hidden></p>
+<div class="eyebrow" id="case-status" role="status"></div><p id="case-text"></p><div id="case-ai" hidden><h3>Qwen eligibility assessment</h3><p id="case-ai-text"></p><p id="case-ai-source" class="quiet"></p></div><p id="case-queue" hidden></p><div id="detector-result" hidden><h3>Trained review detector</h3><p id="detector-text"></p></div>
 <div id="case-evidence" hidden><h3>Approved policy</h3><ul id="evidence-list"></ul></div><h3>Decision timeline</h3><ol id="trace"></ol>
 <div id="review" hidden><label>Simulated role <select id="role"><option value="agent">Support agent</option><option value="supervisor">Supervisor</option></select></label><div class="buttons"><button type="button" id="review-approve">Approve simulation</button><button type="button" id="review-deny">Deny</button></div><small>Roles and decisions in this sandbox are simulated.</small></div>
 </div></div></div></section>
-<section id="workflow" class="section"><div class="tag">02 / Decision path</div><h2>How a case moves through the system.</h2><div class="card"><p class="quiet">Solid lines: implemented. Dashed lines: proposed after moving shared state out of memory.</p><div id="diagram" aria-label="Mermaid decision workflow"></div><div id="diagram-fallback" class="flow-fallback"><span>Chatbot backend</span> → <span>Guard API</span> → <span>Order and policy check</span> → <span>Reply, escalate, or wait for a supervisor</span></div>
+<section id="training" class="section"><div class="tag">02 / Detector training</div><h2>See what the model learned to flag.</h2><div class="card"><p>A small supervised model trained on synthetic examples flags refund-action requests for review and leaves routine policy or tracking questions unflagged. If the signal is weak, it abstains. It cannot approve or reject a refund.</p><p id="training-result" class="quiet" role="status">Loading held-out results…</p><a class="button" href="/dataset.json" download="support-review-dataset.json">Download synthetic dataset</a></div></section>
+<section id="workflow" class="section"><div class="tag">03 / Decision path</div><h2>How a case moves through the system.</h2><div class="card"><p class="quiet">Solid lines: implemented. Dashed lines: proposed after moving shared state out of memory.</p><div id="diagram" aria-label="Mermaid decision workflow"></div><div id="diagram-fallback" class="flow-fallback"><span>Chatbot backend</span> → <span>Guard API</span> → <span>Order and policy check</span> → <span>Reply, escalate, or wait for a supervisor</span></div>
 <details><summary>View Mermaid source</summary><pre id="mermaid-source">flowchart TD
   P["Recruiter browser"] -->|"Short-lived session + CSRF check"| B
   A["Chatbot backend: API client"] -->|"HTTPS + Bearer token"| B["Guard: token check, schema, rate and concurrency limits"]
@@ -43,7 +44,7 @@
   I -.-> K["Scale next: shared database + atomic review transition"]
   B -.-> L["Scale next: distributed rate limits + multiple stateless instances"]
   F -.-> M["Scale next: durable queue + retry / idempotency keys"]</pre></details></div></section>
-<section id="integrate" class="section"><div class="tag">03 / Integration</div><h2>Connect your chatbot backend.</h2><div class="cols">
+<section id="integrate" class="section"><div class="tag">04 / Integration</div><h2>Connect your chatbot backend.</h2><div class="cols">
 <div class="card"><div class="subheading">1. Download and configure</div><p><a class="button" href="/connector.mjs" download="support-guard-connector.mjs">Download Node.js connector</a></p><p>Set <code>GUARD_API_TOKEN</code> on your Guard deployment and the same value as <code>SUPPORT_GUARD_TOKEN</code> in your chatbot backend. Never add either value to browser code. Groq uses a separate <code>GROQ_API_KEY</code>.</p><p class="quiet">A private token is required for the connector. The public sandbox calls the live backend through a temporary session. It only sees synthetic data and cannot reach protected integration cases.</p></div>
 <div class="card"><button type="button" id="copy">Copy</button><div class="subheading">2. Call from your server</div><pre id="example">import { createSupportGuard }
   from './support-guard-connector.mjs';
@@ -102,6 +103,11 @@ function showCase(record) {
   el('case-ai-source').textContent = !record.ai ? '' : record.ai.provider === 'groq' ? 'Live Groq · '+record.ai.model+' · '+record.ai.proposedState.replaceAll('_',' ')+' · verified by rules' : 'Backend decision · '+record.ai.reason.replaceAll('_',' ')+(record.ai.proposedState?' · rejected Qwen proposal: '+record.ai.proposedState.replaceAll('_',' '):'');
   el('case-queue').textContent = record.queue ? 'Routed to: ' + record.queue : '';
   el('case-queue').hidden = !record.queue;
+  el('detector-result').hidden = !record.detection;
+  if (record.detection) {
+    const labels = {review:'Flagged for review',routine:'No extra review flag',unsure:'Uncertain; no automated classification'};
+    el('detector-text').textContent = labels[record.detection.label];
+  }
   el('case-evidence').hidden = record.evidence.length === 0;
   fillList('evidence-list', record.evidence.map(item => item.id + ' · ' + item.title + ': ' + item.text));
   fillList('trace', record.trace.map(item => new Date(item.at).toISOString().slice(11,19) + ' UTC · ' + item.step + ': ' + item.detail));
@@ -146,6 +152,9 @@ el('model-check').addEventListener('click',async () => {
   } catch(error) { out.textContent=error.message; }
   finally { button.disabled=false; }
 });
+fetch('/detector-metrics').then(r=>{if(!r.ok)throw Error('Unavailable'); return r.json();}).then(m=>{
+  el('training-result').textContent = m.training+' training examples · '+m.heldOut+' held-out · '+m.correct+' correct · '+m.falsePositives+' false alarms · '+m.falseNegatives+' missed reviews · '+m.unsure+' abstained. Synthetic evaluation only.';
+}).catch(()=>{el('training-result').textContent='Held-out results unavailable.';});
 if ('IntersectionObserver' in window) {
   const observer = new IntersectionObserver(async ([entry]) => {
     if (!entry?.isIntersecting) return;
