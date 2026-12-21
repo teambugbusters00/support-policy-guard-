@@ -1,103 +1,60 @@
 <!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Support Policy Guard</title>
-<style>
-*{box-sizing:border-box}body{background:#f1f4f8;color:#162539;margin:0;font:1rem/1.6 system-ui,sans-serif}main{max-width:46rem;margin:auto;padding:clamp(1.25rem,5vw,3rem)}header p{max-width:36rem}h1{font-size:clamp(2.3rem,8vw,4rem);letter-spacing:-.06em;line-height:1.03;margin:.35em 0}h2{margin:.55em 0;font-size:1.15rem}.eyebrow{color:#224d77;font-weight:750;letter-spacing:.12em;font-size:.76rem}fieldset{border:0;padding:0;margin:1.5rem 0}legend{font-weight:700;margin-bottom:.5rem}.buttons{display:flex;flex-wrap:wrap;gap:.5rem}button{font:inherit;font-weight:650;color:#183f62;background:white;border:1px solid #94aec8;border-radius:.5rem;padding:.5rem .75rem;cursor:pointer}button[aria-pressed=true],#approve{background:#173d63;color:#fff;border-color:#173d63}button:focus-visible{outline:3px solid #00746a;outline-offset:3px}.card{background:#fff;border:1px solid #cdd9e5;border-radius:.9rem;padding:1.25rem;box-shadow:0 .4rem 1rem #132b4b0a}blockquote{margin:0 0 1rem;padding-left:.75rem;border-left:3px solid #94aec8}#state{font-weight:750;margin-bottom:.25rem}#source{font-size:.9rem;color:#31516e}footer{margin-top:1rem;font-size:.9rem;color:#3c526b}
-.workbench{margin-top:2.5rem;padding-top:1.5rem;border-top:1px solid #adbac9}.workbench h2{font-size:1.8rem}.workbench form{display:grid;gap:.8rem;margin:1.25rem 0}.workbench input,.workbench textarea,.workbench select{display:block;width:100%;font:inherit;padding:.55rem;border:1px solid #94aec8;border-radius:.45rem;background:#fff;color:#162539}.workbench label{display:block;font-weight:700}.workbench form button{justify-self:start;background:#173d63;color:white}.workbench h3{font-size:1rem;margin-bottom:.2rem}.workbench ul,.workbench ol{padding-left:1.35rem}#case-error{color:#961e36;font-weight:700}#review{border-top:1px solid #cdd9e5;padding-top:.75rem}#review .buttons{margin:.75rem 0}button:disabled{opacity:.55;cursor:default}
-</style>
-<main>
-<header><div class="eyebrow">INDEPENDENT PORTFOLIO DEMO</div><h1>Support Policy Guard</h1><p>See how a support bot can cite an approved policy, escalate an unsupported answer, or wait for a human before a sensitive action.</p></header>
-<fieldset><legend>Choose a scenario</legend><div class="buttons">
-<button type="button" data-case="policy" aria-pressed="true">Policy question</button>
-<button type="button" data-case="stale" aria-pressed="false">Outdated policy</button>
-<button type="button" data-case="refund" aria-pressed="false">Refund request</button>
-</div></fieldset>
-<section class="card"><h2>Customer request</h2><blockquote id="prompt"></blockquote>
-<div role="status" aria-live="polite"><div id="state"></div><div id="result"></div><p id="source" hidden></p></div>
-<p id="provider" hidden></p><button type="button" id="groq">Try Groq answer</button>
-<button type="button" id="approve" hidden>Approve simulated refund</button></section>
-<footer>Synthetic policies only. No customer data, payment integration, or real refunds.</footer>
-<noscript>Enable JavaScript to run the demo.</noscript>
-<section class="workbench" aria-labelledby="workbench-title">
-<div class="eyebrow">02 / AGENT WORKBENCH</div><h2 id="workbench-title">Follow a support case</h2>
-<p>Use a sample or ask about a synthetic order. Please do not enter personal data.</p>
-<div id="samples" class="buttons">
-<button type="button" data-order="A-104" data-question="Can I get a refund for this unused item?">Eligible refund</button>
-<button type="button" data-order="A-205" data-question="Can I get a refund?">Past return window</button>
-<button type="button" data-order="A-309" data-question="Why is my shipment late?">Late delivery</button>
-<button type="button" data-order="A-999" data-question="Where is my package?">Missing order</button>
-</div>
-<form id="case-form">
-<label>Demo order ID <input id="order" value="A-104" required pattern="[A-Z]-[0-9]{3}" maxlength="5"></label>
-<label>Customer request <textarea id="question" maxlength="500" required>Can I get a refund for this unused item?</textarea></label>
-<button type="submit">Run support case</button>
-</form>
-<p id="case-error" role="alert" hidden></p>
-<section id="case-result" class="card" aria-label="Case result" hidden>
-<div class="eyebrow" id="case-status" role="status"></div><p id="case-text"></p>
-<p id="case-queue" hidden></p>
-<div id="case-evidence" hidden><h3>Approved sources</h3><ul id="evidence-list"></ul></div>
-<h3>Decision timeline</h3><ol id="trace"></ol>
-<div id="review" hidden>
-<label>Simulated role <select id="role"><option value="agent">Support agent</option><option value="supervisor">Supervisor</option></select></label>
-<div class="buttons"><button type="button" id="review-approve">Approve simulation</button><button type="button" id="review-deny">Deny</button></div>
-<small>No real authentication, payment, or external handoff is performed.</small>
-</div>
-</section>
-</section>
-</main>
-<script type="module">
-import { evaluate, scenarios } from './guard.mjs';
-const buttons = [...document.querySelectorAll('[data-case]')];
-const approve = document.querySelector('#approve');
-const source = document.querySelector('#source');
-const labels = { answer: 'Answered with policy', escalate: 'Escalated to a human', needs_approval: 'Waiting for approval', simulated: 'Simulation complete' };
-const groq = document.querySelector('#groq');
-const provider = document.querySelector('#provider');
-let version = 0;
-let scenario = 'policy';
-function render(approved = false) {
-  version++;
-  groq.hidden = scenario !== 'policy';
-  groq.disabled = false;
-  provider.hidden = true;
-  const { state, text, source: cited } = evaluate(scenario, { approved });
-  document.querySelector('#prompt').textContent = scenarios[scenario].prompt;
-  document.querySelector('#state').textContent = labels[state];
-  document.querySelector('#result').textContent = text;
-  source.hidden = !cited;
-  source.textContent = cited ? 'Source: ' + cited.title + ' (' + cited.id + ') — ' + cited.text : '';
-  approve.hidden = state !== 'needs_approval';
-  buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.case === scenario)));
-}
-groq.addEventListener('click', async () => {
-  const requestVersion = version;
-  groq.disabled = true;
-  provider.hidden = false;
-  provider.textContent = 'Requesting a policy-grounded answer…';
-  try {
-    const response = await fetch('/api/policy-answer', { method: 'POST' });
-    if (!response.ok) throw new Error('Unavailable');
-    const answer = await response.json();
-    if (requestVersion !== version) return;
-    document.querySelector('#result').textContent = answer.text;
-    provider.textContent = answer.provider === 'groq' ? 'Groq model: ' + answer.model + (answer.cached ? ' (cached)' : '') : 'Using the approved policy directly. Groq is not available.';
-  } catch {
-    if (requestVersion === version) provider.textContent = 'Backend unavailable. Showing the approved policy directly.';
-  } finally {
-    if (requestVersion === version) groq.disabled = false;
-  }
-});
-buttons.forEach(button => button.addEventListener('click', () => { scenario = button.dataset.case; render(); }));
-approve.addEventListener('click', () => {
-  if (scenario !== 'refund' || approve.hidden) return;
-  render(true);
-  buttons.find(button => button.dataset.case === scenario).focus();
-});
-render();
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Support Policy Guard · Developer demo</title><style>:root{--paper:#f3f1e8;--ink:#192822;--muted:#4b5b50;--line:#cbcfc1;--green:#214937;--light:#e3eddd;--white:#fdfcf8;--gold:#f4d99b;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}button,input,textarea,select{font:inherit}a{color:var(--green)}button,a{touch-action:manipulation}a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #427b53;outline-offset:3px}button{cursor:pointer}button:disabled{opacity:.6;cursor:wait}.shell{width:min(1130px,calc(100% - 36px));margin:auto}.top{border-bottom:1px solid var(--line)}.top .shell{min-height:70px;display:flex;justify-content:space-between;align-items:center;gap:12px}.brand{display:flex;align-items:center;gap:10px;font-weight:750;text-decoration:none;color:var(--ink);white-space:nowrap}.mark{width:32px;height:32px;display:grid;place-items:center;background:var(--ink);color:var(--white);font:700 13px var(--mono);border-radius:4px}.nav{display:flex;gap:19px;align-items:center}.nav a{font-size:.85rem;text-decoration:none}.hero{display:grid;grid-template-columns:1.06fr .94fr;gap:44px;align-items:center;padding:clamp(35px,7vw,80px) 0}.tag,.eyebrow,.label{font:650 .72rem/1.5 var(--mono);letter-spacing:.11em;text-transform:uppercase;color:var(--muted)}h1,h2,h3,p{margin-top:0}h1{font:500 clamp(2.7rem,5.2vw,5.4rem)/.99 Georgia,serif;letter-spacing:-.055em;margin:.35em 0 .26em}h2{font:500 clamp(1.85rem,4vw,3rem)/1.07 Georgia,serif;letter-spacing:-.035em;margin:.3em 0}.hero p{max-width:35rem;color:var(--muted);font-size:1.08rem}.actions,.buttons{display:flex;flex-wrap:wrap;gap:8px}.button,button{display:inline-block;background:var(--white);color:var(--ink);border:1px solid var(--line);padding:9px 13px;border-radius:5px;text-decoration:none;font-weight:650;font-size:.9rem}.primary,button[type=submit]{background:var(--green);border-color:var(--green);color:white}.quiet{font-size:.84rem;margin:.85rem 0;color:var(--muted)}.receipt{background:#192b22;color:#edf2eb;border-radius:8px;padding:21px;box-shadow:5px 5px 0 #c7d0c0}.receipt .label{color:#b3c6b6}.receipt-title{display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid #476052;padding:0 0 12px;margin-bottom:15px}.pill{background:var(--gold);color:#2c291b;padding:3px 8px;border-radius:3px;font:700 .69rem var(--mono)}.receipt pre{margin:7px 0 15px;color:#e9efc2}.reply{border-top:1px solid #476052;padding-top:12px;font-size:.93rem}.section{border-top:1px solid var(--line);padding:42px 0}.cols{display:grid;grid-template-columns:1fr 1fr;gap:24px}.card{border:1px solid var(--line);border-radius:7px;background:var(--white);padding:20px}.subheading{font-weight:750;margin-bottom:.65rem}.card p:last-child{margin-bottom:0}.workbench form{display:grid;gap:13px;margin:18px 0 0}.workbench form button{justify-self:start}.workbench label{display:block;font-size:.88rem;font-weight:650}.workbench input,.workbench textarea,.workbench select{display:block;width:100%;padding:9px;margin-top:6px;border:1px solid var(--line);border-radius:4px;background:var(--white);color:var(--ink)}textarea{min-height:76px;resize:vertical}.panel{background:#e9ede3}.panel .eyebrow{color:#1f5035}.panel h3{margin:12px 0 4px;font-size:.92rem}.panel ul,.panel ol{margin:3px 0 12px;padding-left:23px}.panel li{font-size:.85rem;margin:.3rem 0}#case-error{margin:12px 0;color:#991f2d}#review{padding-top:10px;border-top:1px solid var(--line)}#review .buttons{margin:12px 0}pre{font:.82rem/1.62 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}code{font-family:var(--mono);font-size:.88em}#copy{float:right;font-size:.76rem}#diagram{overflow:auto;margin:14px 0}#diagram svg{min-width:360px;width:100%;height:auto;max-height:760px}.flow-fallback{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.86rem}.flow-fallback span{border:1px solid var(--line);padding:7px 10px;background:var(--white);border-radius:4px}footer{border-top:1px solid var(--line);padding:18px 0 27px;color:var(--muted);font-size:.83rem}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}@media(max-width:740px){.hero,.cols{grid-template-columns:1fr;gap:18px}.nav{gap:10px}.nav .optional{display:none}.top .shell{min-height:58px}.section{padding:30px 0}.receipt{padding:15px}.hero{padding:35px 0}.card{padding:15px}}</style></head><body><header class="top"><div class="shell">
+<a class="brand" href="#"><span class="mark" aria-hidden="true">SG</span>Support Policy Guard</a>
+<nav class="nav" aria-label="Page"><a class="optional" href="#workflow">Workflow</a><a href="#integrate">Integration</a><a class="optional" href="https://github.com/teambugbusters00/support-policy-guard-">GitHub ↗</a></nav>
+</div></header>
+<main class="shell">
+<section class="hero" aria-labelledby="main-title"><div>
+<div class="tag">Support operations / Developer demo</div><h1 id="main-title">Put policy checks between your bot and a refund.</h1>
+<p>Send an order ID and a customer question from your chatbot backend. Get a policy-backed reply, a team handoff, or a case that waits for a supervisor.</p>
+<div class="actions"><a class="button primary" href="#workbench">Try a demo case ↓</a><a class="button" href="/connector.mjs" download="support-guard-connector.mjs">Download Node.js connector</a></div>
+<p class="quiet">Sandbox only. The demo never sends a refund or contacts a real team.</p>
+</div><aside class="receipt" aria-label="Example refund request and result">
+<div class="receipt-title"><span>CASE A-104 · REFUND REQUEST</span><span class="pill">HELD FOR REVIEW</span></div>
+<span class="label">Your backend sends</span><pre>{ "orderId": "A-104",
+  "question": "Can I get a refund?" }</pre>
+<span class="label">Guard returns</span><pre>{ "state": "pending_review",
+  "queue": "Refund supervisor",
+  "evidence": [{ "id": "RETURNS-003" }] }</pre>
+<div class="reply">The bot can tell the customer it’s under review. It should not say the refund was issued.</div></aside></section>
+<section id="workbench" class="section workbench"><div class="tag">01 / Live sandbox</div><h2>Run the request your bot would send.</h2>
+<p>Pick a case or type a new question about a demo order. Don’t include personal data.</p>
+<div class="cols"><div class="card"><div class="subheading">Request</div>
+<div id="samples" class="buttons"><button type="button" data-order="A-104" data-question="Can I get a refund for this unused item?">Eligible refund</button><button type="button" data-order="A-205" data-question="Can I get a refund?">Past return window</button><button type="button" data-order="A-309" data-question="Why is my shipment late?">Late delivery</button><button type="button" data-order="A-999" data-question="Where is my package?">Missing order</button></div>
+<form id="case-form"><label>Demo order ID <input id="order" value="A-104" required pattern="[A-Z]-[0-9]{3}" maxlength="5"></label><label>Customer request <textarea id="question" maxlength="500" required>Can I get a refund for this unused item?</textarea></label><button type="submit">Run support case</button></form><p id="case-error" role="alert" hidden></p>
+</div><div class="card panel"><div class="subheading">Decision record</div><p id="case-empty">Run a request to see the decision, policy citation and audit timeline.</p><div id="case-result" hidden>
+<div class="eyebrow" id="case-status" role="status"></div><p id="case-text"></p><p id="case-queue" hidden></p>
+<div id="case-evidence" hidden><h3>Approved policy</h3><ul id="evidence-list"></ul></div><h3>Decision timeline</h3><ol id="trace"></ol>
+<div id="review" hidden><label>Simulated role <select id="role"><option value="agent">Support agent</option><option value="supervisor">Supervisor</option></select></label><div class="buttons"><button type="button" id="review-approve">Approve simulation</button><button type="button" id="review-deny">Deny</button></div><small>Roles and decisions in this sandbox are simulated.</small></div>
+</div></div></div></section>
+<section id="workflow" class="section"><div class="tag">02 / Decision path</div><h2>How a case moves through the system.</h2><div class="card"><p class="quiet">Solid lines: implemented. Dashed lines: proposed after moving shared state out of memory.</p><div id="diagram" aria-label="Mermaid decision workflow"></div><div id="diagram-fallback" class="flow-fallback"><span>Chatbot backend</span> → <span>Guard API</span> → <span>Order and policy check</span> → <span>Reply, escalate, or wait for a supervisor</span></div>
+<details><summary>View Mermaid source</summary><pre id="mermaid-source">flowchart TD
+  A["Chatbot backend: API client"] -->|"HTTPS + Bearer token"| B["Guard: request-size, rate and concurrency limits"]
+  B --> C["Deterministic rules: synthetic order lookup + versioned policy"]
+  C --> D{"Workflow state machine"}
+  D -->|"Supported"| E["Reply with policy citation"]
+  D -->|"Missing data / overdue"| F["Escalation / handoff routing"]
+  D -->|"Eligible refund"| G["Human-in-the-loop: wait for demo supervisor"]
+  G --> H["One-time simulated decision + audit trace"]
+  H --> I["Now: bounded in-memory case store"]
+  B --> J["Optional Groq call: deadline, single-flight and TTL cache"]
+  J -->|"Failure or invalid output"| E
+  I -.-> K["Scale next: shared database + atomic review transition"]
+  B -.-> L["Scale next: distributed rate limits + multiple stateless instances"]
+  F -.-> M["Scale next: durable queue + retry / idempotency keys"]</pre></details></div></section>
+<section id="integrate" class="section"><div class="tag">03 / Integration</div><h2>Connect your chatbot backend.</h2><div class="cols">
+<div class="card"><div class="subheading">1. Download and configure</div><p><a class="button" href="/connector.mjs" download="support-guard-connector.mjs">Download Node.js connector</a></p><p>Set <code>GUARD_API_TOKEN</code> on your Guard deployment and the same value as <code>SUPPORT_GUARD_TOKEN</code> in your chatbot backend. Never add either value to browser code. Groq uses a separate <code>GROQ_API_KEY</code>.</p><p class="quiet">A private token is required for the connector. The browser sandbox does not need one.</p></div>
+<div class="card"><button type="button" id="copy">Copy</button><div class="subheading">2. Call from your server</div><pre id="example">import { createSupportGuard }
+  from './support-guard-connector.mjs';
 
+const guard = createSupportGuard();
+const result = await guard.evaluate({
+  orderId: 'A-104',
+  question: 'Can I get a refund?'
+});
+// result.state === 'pending_review'</pre><p class="quiet">POST <code>/api/integration/cases</code> · Bearer token · Node.js 24</p></div></div>
+<div class="card" style="margin-top:16px"><div class="subheading">Optional: check the Groq connection</div><p>Qwen chooses between approved phrasings for one synthetic question. It does not make case or refund decisions.</p><button type="button" id="model-check">Try the Groq reply</button><p id="model-output" class="quiet" role="status" hidden></p></div></section>
+</main><footer><div class="shell">Independent portfolio demo · Synthetic orders only · <a href="https://github.com/teambugbusters00/support-policy-guard-">Source code</a></div></footer><script type="module">
 const el = id => document.getElementById(id);
 let activeCase;
 let busy = false;
@@ -126,6 +83,7 @@ function fillList(id, entries) {
 function showCase(record) {
   activeCase = record.id;
   el('case-result').hidden = false;
+  el('case-empty').hidden = true;
   el('case-status').textContent = record.orderId + ' / ' + record.state.replaceAll('_', ' ');
   el('case-text').textContent = record.message;
   el('case-queue').textContent = record.queue ? 'Routed to: ' + record.queue : '';
@@ -160,5 +118,39 @@ reviewButtons.forEach(button => button.addEventListener('click', async () => {
   catch (error) { showError(error.message); }
   finally { setBusy(false); }
 }));
-</script>
-</html>
+
+el('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(el('example').textContent); el('copy').textContent = 'Copied'; }
+  catch { el('copy').textContent = 'Select code to copy'; }
+});
+el('model-check').addEventListener('click', async () => {
+  const button = el('model-check'), output = el('model-output');
+  output.hidden = false;
+  output.textContent = 'Checking the backend…';
+  button.disabled = true;
+  try {
+    const r = await fetch('/api/policy-answer', {method:'POST'});
+    if (!r.ok) throw new Error('Unavailable');
+    const data = await r.json();
+    output.textContent = data.provider === 'groq'
+      ? data.model + ' · ' + data.text
+      : (data.reason === 'not_configured' ? 'Groq key is not active. ' : 'Groq unavailable. ') + data.text;
+  } catch { output.textContent = 'Backend unavailable. Try again shortly.'; }
+  finally { button.disabled = false; }
+});
+if ('IntersectionObserver' in window) {
+  const observer = new IntersectionObserver(async ([entry]) => {
+    if (!entry?.isIntersecting) return;
+    observer.disconnect();
+    try {
+      const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@13/dist/mermaid.esm.min.mjs');
+      mermaid.initialize({startOnLoad:false,securityLevel:'strict',theme:'base',themeVariables:{primaryColor:'#e3eddd',primaryTextColor:'#192822',primaryBorderColor:'#72917a',lineColor:'#456051',fontFamily:'system-ui'}});
+      const { svg } = await mermaid.render('guard-flow-svg',el('mermaid-source').textContent);
+      el('diagram').innerHTML = svg;
+      el('diagram-fallback').hidden = true;
+      el('diagram-fallback').style.display = 'none';
+    } catch { /* Keep the local workflow visible. */ }
+  });
+  observer.observe(el('workflow'));
+}
+</script></body></html>
