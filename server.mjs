@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { evaluate, policy, scenarios } from './guard.mjs';
@@ -8,13 +9,14 @@ const endpoint = 'https://api.groq.com/openai/v1/chat/completions';
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/guard.mjs', ['guard.mjs', 'text/javascript; charset=utf-8']],
+  ['/connector.mjs', ['connector.mjs', 'text/javascript; charset=utf-8']],
 ]);
 const phrases = Object.freeze({
   concise: policy.text,
   friendly: 'Yes, if the item is unused, you have 30 days from delivery to return it.'
 });
 
-export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env.GROQ_MODEL || 'qwen/qwen3.8-27b', fetcher = fetch } = {}) {
+export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env.GROQ_MODEL || 'qwen/qwen3.8-27b', fetcher = fetch, integrationToken = process.env.GUARD_API_TOKEN } = {}) {
   const workflow = makeWorkflow();
   let inFlight;
   let cached;
@@ -58,14 +60,38 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
     return inFlight;
   }
 
-  return http.createServer(async (req, res) => {
+  // Bound per-process work without pretending to provide distributed rate limits.
+  let active = 0;
+  const WINDOW_MS = 60_000;
+  let windowEnds = Date.now() + WINDOW_MS;
+  let requests = 0;
+  return http.createServer({ requestTimeout: 10000, headersTimeout: 5000 }, async (req, res) => {
     const send = (status, body, type = 'application/json; charset=utf-8') => {
       res.writeHead(status, { 'content-type': type, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
       res.end(req.method === 'HEAD' ? undefined : body);
     };
     const json = (status, data) => send(status, JSON.stringify(data));
     const path = req.url?.split('?')[0];
-    if (['/api/cases', '/api/decisions'].includes(path) && req.method === 'POST') {
+    if (path?.startsWith('/api/') && req.method === 'POST') {
+      if (Date.now() >= windowEnds) { windowEnds = Date.now() + WINDOW_MS; requests = 0; }
+      if (active >= 16 || requests >= 120) {
+        res.setHeader('retry-after', String(Math.max(1, Math.ceil((windowEnds - Date.now()) / 1000))));
+        return json(429, { error: 'Demo capacity reached. Try again shortly.' });
+      }
+      active++;
+      requests++;
+      let counted = true;
+      const release = () => { if (counted) { counted = false; active--; } };
+      res.once('finish', release);
+      res.once('close', release);
+    }
+    if (path === '/api/integration/cases') {
+      if (!integrationToken) return json(503, { error: 'Integration token not configured on this deployment.' });
+      const got = Buffer.from(req.headers.authorization || '');
+      const expected = Buffer.from('Bearer ' + integrationToken);
+      if (got.length !== expected.length || !timingSafeEqual(got, expected)) return json(401, { error: 'Unauthorized' });
+    }
+    if (['/api/cases', '/api/decisions', '/api/integration/cases'].includes(path) && req.method === 'POST') {
       if (req.headers['sec-fetch-site'] === 'cross-site') return json(403, { error: 'Use the same-origin demo.' });
       if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return json(415, { error: 'Expected JSON.' });
       if (Number(req.headers['content-length'] || 0) > 2048) return json(413, { error: 'Request too large.' });
@@ -78,7 +104,7 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
           chunks.push(chunk);
         }
         const input = JSON.parse(Buffer.concat(chunks).toString());
-        if (path === '/api/cases') {
+        if (path === '/api/cases' || path === '/api/integration/cases') {
           const record = workflow.create(input);
           return record ? json(201, record) : json(400, { error: 'Enter a valid demo order ID and a question of up to 500 characters.' });
         }
@@ -99,6 +125,7 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
     const asset = assets.get(path);
     if (!asset || !['GET', 'HEAD'].includes(req.method)) return json(404, { error: 'Not found' });
     try {
+      if (path === '/connector.mjs') res.setHeader('content-disposition', 'attachment; filename="support-guard-connector.mjs"');
       return send(200, await readFile(new URL(asset[0], import.meta.url)), asset[1]);
     } catch {
       return json(500, { error: 'Static asset unavailable.' });
