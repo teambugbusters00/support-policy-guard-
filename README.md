@@ -69,3 +69,7 @@ The quick-fill buttons only populate inputs; **Run support case** calls Render a
 ## Trained review detector
 
 [`dataset.json`](dataset.json) simulates an uploaded, labeled dataset: 40 training examples and 16 held out for evaluation. The Node backend trains a Laplace-smoothed multinomial Naive Bayes classifier on word unigrams and bigrams at startup. `node detector.mjs` trains and prints held-out results, including false alarms, missed reviews, and abstentions. The live workbench returns the detector's advisory label alongside the independent Qwen assessment and backend policy outcome. No customer data is sent to train this model. This is synthetic validation (including wording with negation), not evidence of production accuracy or fraud detection. The model is English-only and does not approve, deny, or execute a refund.
+
+### Duplicate refund demo
+
+Run A-104 twice in the same browser session. Approve the first eligible case as the demo supervisor. A new case for that order, or a retry of the approval, returns **Already processed** and the original simulated receipt. Concurrent approvals on different eligible cases are guarded by a synchronous check-and-insert in the in-memory ledger. This is one simulated refund per order per demo session, not a universal rule for refunds. In production, use a durable unique constraint keyed by the actual refund operation, an atomic transaction or outbox, and the payment provider’s idempotency key. No funds move in this app.
