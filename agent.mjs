@@ -14,6 +14,7 @@ const routes = [
 
 export function makeWorkflow({ limit = 400, now = () => new Date() } = {}) {
   const records = new Map();
+  const refundLedger = new Map(); // One synthetic refund per order within this sandbox.
   const event = (record, step, detail) => record.trace.push({ step, detail, at: now().toISOString() });
   const view = record => structuredClone(record);
   function create(input) {
@@ -43,6 +44,13 @@ export function makeWorkflow({ limit = 400, now = () => new Date() } = {}) {
       result.queue = eligible ? 'Refund supervisor' : null;
       result.message = eligible ? 'The order meets the demo policy. No refund can proceed until a supervisor reviews it.' : 'The known order details do not meet the refund policy. No refund request was sent.';
     }
+    if (result.state === 'pending_review' && refundLedger.has(result.orderId)) {
+      result.state = 'already_processed';
+      result.queue = null;
+      result.receipt = { ...refundLedger.get(result.orderId) };
+      result.message = 'Already processed: this order already has a simulated refund. No second refund was issued.';
+      event(result,'Refund ledger','Existing receipt reused; duplicate execution suppressed.');
+    }
     event(result, 'Evidence', result.evidence.map(x => x.id).join(', ') || 'No approved policy selected');
     event(result, 'Disposition', result.queue ?? result.state);
     if (records.size >= limit) records.delete(records.keys().next().value);
@@ -54,12 +62,38 @@ export function makeWorkflow({ limit = 400, now = () => new Date() } = {}) {
     if (input.role !== 'supervisor') return { status: 403 };
     const record = records.get(input.caseId);
     if (!record) return { status: 404 };
-    if (record.state !== 'pending_review') return { status: 409 };
-    record.state = input.decision === 'approve' ? 'simulated_approved' : 'denied';
+    if (input.decision === 'approve' && ['simulated_approved','already_processed'].includes(record.state)) {
+      const replay = view(record);
+      replay.state = 'already_processed';
+      replay.message = 'Already processed: repeated approval reused the same receipt; no second refund.';
+      event(replay,'Refund ledger','Approval replay ignored.');
+      return { status:200, record:replay };
+    }
+    if (record.state !== 'pending_review') return { status:409 };
     record.queue = null;
-    record.message = input.decision === 'approve' ? 'Simulated approval recorded. No payment provider was called and no refund was issued.' : 'Supervisor denied the request. No refund was issued.';
-    event(record, 'Supervisor decision', record.state);
-    return { status: 200, record: view(record) };
+    if (input.decision === 'deny') {
+      record.state = 'denied';
+      record.message = 'Supervisor denied the request. No refund was issued.';
+      event(record, 'Supervisor decision', record.state);
+      return { status:200, record:view(record) };
+    }
+    // The lookup and write happen synchronously on one Node process: no await between them.
+    const prior = refundLedger.get(record.orderId);
+    if (prior) {
+      record.state = 'already_processed';
+      record.receipt = { ...prior };
+      record.message = 'Already processed: a different case already recorded this simulated refund.';
+      event(record,'Refund ledger','Duplicate approval blocked; existing receipt reused.');
+    } else {
+      const receipt = { id:'SIM-'+globalThis.crypto.randomUUID(), orderId:record.orderId, at:now().toISOString(), simulated:true };
+      refundLedger.set(record.orderId,receipt);
+      record.state = 'simulated_approved';
+      record.receipt = {...receipt};
+      record.message = 'Simulated refund recorded once. No payment provider was called and no money moved.';
+      event(record,'Supervisor decision','Approved');
+      event(record,'Refund ledger','First simulated refund recorded.');
+    }
+    return { status:200, record:view(record) };
   }
   return { create, decide };
 }
