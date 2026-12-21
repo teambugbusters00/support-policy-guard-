@@ -42,3 +42,33 @@ test('rejects unapproved model output and accepts no client payload', async t =>
   assert.equal((await run(url)).reason, 'unapproved_output');
   assert.equal((await fetch(url + '/api/refund', {method:'POST'})).status, 404);
 });
+
+test('workbench routes late shipping, missing data, and an ineligible refund', async t => {
+  const url = await listen(t,{key:''});
+  async function runCase(orderId, question) {
+    const r = await fetch(url + '/api/cases',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({orderId,question})});
+    assert.equal(r.status,201);
+    return r.json();
+  }
+  const late = await runCase('A-309','My delivery is late');
+  assert.equal(late.queue,'Shipping team');
+  assert.equal(late.evidence[0].id,'SHIPPING-002');
+  const missing = await runCase('A-999','Track my package');
+  assert.equal(missing.queue,'Support triage');
+  assert.deepEqual(missing.evidence,[]);
+  assert.equal((await runCase('A-205','I need a refund')).state,'not_eligible');
+});
+test('workbench applies reviewer decisions once to the intended synthetic case', async t => {
+  const url = await listen(t,{key:''});
+  const post = (route,body) => fetch(url + route,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+  const {id,state} = await (await post('/api/cases',{orderId:'A-104',question:'Can I return this item?'})).json();
+  assert.equal(state,'pending_review');
+  assert.equal((await post('/api/decisions',{caseId:id,role:'agent',decision:'approve'})).status,403);
+  const reviewed = await (await post('/api/decisions',{caseId:id,role:'supervisor',decision:'approve'})).json();
+  assert.equal(reviewed.state,'simulated_approved');
+  assert.equal(reviewed.trace.at(-1).step,'Supervisor decision');
+  assert.equal((await post('/api/decisions',{caseId:id,role:'supervisor',decision:'approve'})).status,409);
+  const second = await (await post('/api/cases',{orderId:'A-104',question:'Can I return this item?'})).json();
+  const denied = await (await post('/api/decisions',{caseId:second.id,role:'supervisor',decision:'deny'})).json();
+  assert.equal(denied.state,'denied');
+});
