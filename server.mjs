@@ -64,6 +64,7 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
       if (proposedState) result.proposedState = proposedState;
       return result;
     };
+    if (record.state === 'already_processed') return {provider:'ledger',text:record.message};
     if (!key) return fallback('not_configured');
     if (Date.now() >= modelWindowEnd) { modelCalls = 0; modelWindowEnd = Date.now() + 600_000; }
     if (modelCalls >= 40 || (session.aiCalls || 0) >= 8) return fallback('demo_limit');
@@ -214,7 +215,7 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
           if (!record) return json(400, { error: 'Enter a valid demo order ID and a question of up to 500 characters.' });
           if (path === '/demo/cases') {
             const ai = await assessCase(record,demoSession);
-            const trace = [...record.trace,{at:new Date().toISOString(),step:'Qwen assessment',detail:ai.verified ? 'Model decision and citation matched the policy guard' : 'Backend kept the policy decision: '+ai.reason}];
+            const trace = ai.provider === 'ledger' ? record.trace : [...record.trace,{at:new Date().toISOString(),step:'Qwen assessment',detail:ai.verified ? 'Model decision and citation matched the policy guard' : 'Backend kept the policy decision: '+ai.reason}];
             return json(201,{...record,trace,ai,detection:detect(input.question)});
           }
           return json(201,record);
