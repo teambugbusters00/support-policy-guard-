@@ -99,3 +99,19 @@ test('load protection bounds requests and replies with Retry-After', async t => 
   assert.ok(Number(limited.headers.get('retry-after'))>0);
   assert.equal((await fetch(url+'/healthz')).status,200);
 });
+
+test('keeps integration cases outside the public reviewer sandbox and protects the page', async t => {
+  const { createSupportGuard } = await import('./connector.mjs');
+  const url = await listen(t, {key:'', integrationToken:'test-key'});
+  const post = (route, body) => fetch(url + route, {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+  const isolated = await createSupportGuard({baseUrl:url,token:'test-key'}).evaluate({orderId:'A-104',question:'Refund please'});
+  assert.equal((await post('/api/decisions',{caseId:isolated.id,role:'supervisor',decision:'approve'})).status,404);
+  assert.equal((await post('/api/cases',{orderId:'A-104',question:'Refund please',role:'supervisor'})).status,400);
+  const page = await fetch(url);
+  assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  assert.match(page.headers.get('content-security-policy'), /script-src 'self' 'sha256-[A-Za-z0-9+/]+=+'/);
+  assert.equal(page.headers.get('referrer-policy'),'no-referrer');
+  const {createHash} = await import('node:crypto');
+  const script = (await page.text()).match(/<script type="module">([\s\S]*?)<\/script>/)[1];
+  assert.ok(page.headers.get('content-security-policy').includes(createHash('sha256').update(script).digest('base64')));
+});
