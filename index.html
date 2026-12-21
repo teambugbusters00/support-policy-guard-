@@ -15,8 +15,8 @@
 <div class="cols"><div class="card"><div class="subheading">Request</div>
 <p class="quiet"><b>Available orders:</b> A-104 delivered 12 days ago · A-205 delivered 43 days ago · A-309 shipment overdue. Other IDs are not in this demo order store.</p><div id="samples" class="buttons"><button type="button" data-order="A-104" data-question="Can I get a refund for this unused item?">Eligible refund</button><button type="button" data-order="A-205" data-question="Can I get a refund?">Past return window</button><button type="button" data-order="A-309" data-question="Why is my shipment late?">Late delivery</button><button type="button" data-order="A-999" data-question="Where is my package?">Missing order</button></div>
 <form id="case-form"><label>Demo order ID <input id="order" placeholder="A-104" required pattern="([A-Za-z]-)?[0-9]{3}" maxlength="5"></label><label>Customer request <textarea id="question" maxlength="500" placeholder="Can I get a refund for this unused item?" required></textarea></label><button type="submit">Run support case</button></form><p id="case-error" role="alert" hidden></p><p id="api-log" class="quiet" aria-live="polite" hidden></p>
-</div><div class="card panel"><div class="subheading">Decision record</div><p id="case-empty">Run a request to see the decision, policy citation and audit timeline.</p><div id="case-result" hidden>
-<div class="eyebrow" id="case-status" role="status"></div><p id="case-text"></p><div id="case-ai" hidden><h3>Qwen eligibility assessment</h3><p id="case-ai-text"></p><p id="case-ai-source" class="quiet"></p></div><p id="case-queue" hidden></p><div id="detector-result" hidden><h3>Trained review detector</h3><p id="detector-text"></p></div>
+</div><div class="card panel"><div class="subheading">Decision record</div><p id="case-empty">Run a request to see the decision, policy citation and audit timeline. To test duplicate refunds, approve one demo refund and then run the same order again.</p><div id="case-result" hidden>
+<div class="eyebrow" id="case-status" role="status"></div><p id="case-text"></p><div id="case-ai" hidden><h3>Qwen eligibility assessment</h3><p id="case-ai-text"></p><p id="case-ai-source" class="quiet"></p></div><p id="case-queue" hidden></p><div id="refund-receipt" hidden><h3>Simulated refund receipt</h3><p id="receipt-id" class="quiet"></p></div><div id="detector-result" hidden><h3>Trained review detector</h3><p id="detector-text"></p></div>
 <div id="case-evidence" hidden><h3>Approved policy</h3><ul id="evidence-list"></ul></div><h3>Decision timeline</h3><ol id="trace"></ol>
 <div id="review" hidden><label>Simulated role <select id="role"><option value="agent">Support agent</option><option value="supervisor">Supervisor</option></select></label><div class="buttons"><button type="button" id="review-approve">Approve simulation</button><button type="button" id="review-deny">Deny</button></div><small>Roles and decisions in this sandbox are simulated.</small></div>
 </div></div></div></section>
@@ -108,7 +108,9 @@ function showCase(record) {
   el('case-text').textContent = record.message;
   el('case-ai').hidden = !record.ai;
   el('case-ai-text').textContent = record.ai?.text || '';
-  el('case-ai-source').textContent = !record.ai ? '' : record.ai.provider === 'groq' ? 'Live Groq · '+record.ai.model+' · '+record.ai.proposedState.replaceAll('_',' ')+' · verified by rules' : 'Backend decision · '+record.ai.reason.replaceAll('_',' ')+(record.ai.proposedState?' · rejected Qwen proposal: '+record.ai.proposedState.replaceAll('_',' '):'');
+  el('case-ai-source').textContent = !record.ai ? '' : record.ai.provider === 'ledger' ? 'Duplicate detected by the backend ledger; no model call was needed.' : record.ai.provider === 'groq' ? 'Live Groq · '+record.ai.model+' · '+record.ai.proposedState.replaceAll('_',' ')+' · verified by rules' : 'Backend decision · '+record.ai.reason.replaceAll('_',' ')+(record.ai.proposedState?' · rejected Qwen proposal: '+record.ai.proposedState.replaceAll('_',' '):'');
+  el('refund-receipt').hidden = !record.receipt;
+  el('receipt-id').textContent = record.receipt ? record.receipt.id + ' · ' + record.receipt.orderId + ' · no money moved' : '';
   el('case-queue').textContent = record.queue ? 'Routed to: ' + record.queue : '';
   el('case-queue').hidden = !record.queue;
   el('detector-result').hidden = !record.detection;
