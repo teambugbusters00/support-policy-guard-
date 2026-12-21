@@ -187,3 +187,15 @@ test('Qwen assesses synthetic eligibility and the backend rejects a false approv
   assert.equal(missing.ai.verified,true);
   assert.equal(calls,3);
 });
+
+test('stale demo credentials can renew without unlocking protected API', async t => {
+  const url=await listen(t,{key:'',integrationToken:''});
+  const post=(path,headers)=>fetch(url+path,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify({orderId:'A-104',question:'Refund please'})});
+  assert.equal((await post('/demo/cases',{'x-demo-csrf':'old'})).status,401);
+  const renewed=await fetch(url+'/demo/session');
+  assert.equal(renewed.status,200);
+  const auth={cookie:renewed.headers.get('set-cookie').split(';')[0],'x-demo-csrf':(await renewed.json()).csrf};
+  assert.equal((await post('/demo/cases',auth)).status,201);
+  assert.equal((await post('/api/integration/cases',auth)).status,401);
+  assert.equal((await fetch(url+'/demo/session',{headers:{'sec-fetch-site':'cross-site'}})).status,403);
+});
