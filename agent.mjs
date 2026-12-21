@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 const policies = {
   returns: { id: 'RETURNS-003', title: 'Returns policy v3', text: 'Unused delivered items are eligible for review within 30 days of delivery. Refunds always require supervisor approval.' },
   shipping: { id: 'SHIPPING-002', title: 'Shipping policy v2', text: 'If a delivery misses its expected date, open a case for the shipping team. Do not promise a new arrival date.' }
@@ -25,7 +23,7 @@ export function makeWorkflow({ limit = 400, now = () => new Date() } = {}) {
     const order = Object.hasOwn(orders, input.orderId) ? orders[input.orderId] : null;
     const matched = routes.filter(([, detector]) => detector.test(input.question));
     const intent = matched.length === 1 ? matched[0][0] : null;
-    const result = { id: randomUUID(), orderId: input.orderId, order, intent, state: null, message: null, evidence: [], trace: [], queue: null };
+    const result = { id: globalThis.crypto.randomUUID(), orderId: input.orderId, order, intent, state: null, message: null, evidence: [], trace: [], queue: null };
     event(result, 'Intake', 'Request received for a synthetic order. Original text is not retained or sent upstream.');
     event(result, 'Order lookup', order ? order.status : 'No synthetic order record found');
     event(result, 'Routing', intent ?? 'Intent was mixed or unsupported');
