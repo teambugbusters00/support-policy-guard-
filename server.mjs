@@ -54,6 +54,39 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
     res.setHeader('set-cookie', 'spg_demo=' + id + '; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=Strict');
     return session;
   }
+  let modelCalls = 0;
+  let modelWindowEnd = Date.now() + 600_000;
+  const variants = {
+    pending_review: 'This demo order meets the return criteria. A supervisor still needs to review the refund.',
+    not_eligible: 'The order record does not meet the return criteria. No refund request was created.',
+    answered: 'The delivery state shown here comes from the demo order record.',
+    escalated: 'This request needs a human reviewer. The agent cannot confirm an outcome from the available evidence.'
+  };
+  async function explainCase(record, session) {
+    const alt = Object.hasOwn(variants, record.state) ? variants[record.state] : record.message;
+    const fallback = reason => ({provider:'policy-fallback',reason,text:record.message});
+    if (!key) return fallback('not_configured');
+    if (Date.now() >= modelWindowEnd) { modelCalls = 0; modelWindowEnd = Date.now() + 600_000; }
+    if (modelCalls >= 40 || (session.aiCalls || 0) >= 8) return fallback('demo_limit');
+    modelCalls++;
+    session.aiCalls = (session.aiCalls || 0) + 1;
+    try {
+      const r = await fetcher(endpoint,{
+        method:'POST',
+        headers:{authorization:'Bearer '+key,'content-type':'application/json'},
+        body:JSON.stringify({model,temperature:0,max_completion_tokens:24,reasoning_effort:'none',messages:[
+          {role:'system',content:'Choose one approved support reply. Return only the label standard or plain. Do not invent a reply.'},
+          {role:'user',content:JSON.stringify({state:record.state, queue:record.queue, evidence:record.evidence.map(({id,text})=>({id,text})), approved:{standard:record.message,plain:alt}})}
+        ]}),
+        signal:AbortSignal.timeout(6000)
+      });
+      if (!r.ok) return fallback('provider_unavailable');
+      const data = await r.json();
+      const label = data.choices?.[0]?.message?.content?.trim().toLowerCase();
+      if (!['standard','plain'].includes(label)) return fallback('unapproved_output');
+      return {provider:'groq',model,text:label==='plain'?alt:record.message};
+    } catch { return fallback('provider_unavailable'); }
+  }
   let inFlight;
   let cached;
   let nextRequest = 0;
@@ -152,8 +185,17 @@ export function makeServer({ key = process.env.GROQ_API_KEY, model = process.env
         if (['/api/cases','/api/integration/cases','/demo/cases'].includes(path)) {
           if (!input || typeof input !== 'object' || Array.isArray(input) ||
               Object.keys(input).some(k => k !== 'orderId' && k !== 'question')) return json(400, { error: 'Expected orderId and question only.' });
+          if (typeof input.orderId === 'string') {
+            input.orderId = input.orderId.trim().toUpperCase();
+            if (/^\d{3}$/.test(input.orderId)) input.orderId = 'A-' + input.orderId;
+          }
           const record = (demoSession?.workflow ?? (path === '/api/integration/cases' ? integrationWorkflow : workflow)).create(input);
-          return record ? json(201, record) : json(400, { error: 'Enter a valid demo order ID and a question of up to 500 characters.' });
+          if (!record) return json(400, { error: 'Enter a valid demo order ID and a question of up to 500 characters.' });
+          if (path === '/demo/cases') {
+            const ai = await explainCase(record,demoSession);
+            return json(201,{...record, ai});
+          }
+          return json(201,record);
         }
         const result = (demoSession?.workflow ?? workflow).decide(input);
         return json(result.status, result.record ?? { error: 'No review decision accepted. Check role and case status.' });
